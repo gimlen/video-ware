@@ -102,6 +102,7 @@ export class LocalTtsRuntimeService implements OnApplicationShutdown {
       '--mmproj', this.mmprojPath,
       '--host', '127.0.0.1',
       '--port', String(port),
+      '--offline',
       '--n-gpu-layers', String(gpuLayers),
       '--parallel', '1',
       '--log-verbosity', '3',
