@@ -51,14 +51,15 @@ Positive:
 Trade-offs and current limits:
 - AutoActor must be running and reachable by the worker.
 - A non-loopback deployment needs token configuration, a private trusted network, Host allowlist, and firewall rules; no TLS is included.
-- The active-generation and request-journal coordination is process-local. Only one AutoActor server process may use a given output/journal directory.
+- TTS HTTP API requests that share the same AutoActor output/journal directory are serialized with an OS-managed advisory lock. A competing API request receives an explicitly retryable `503`; health reports the shared runtime as busy. The guarantee depends on every API instance resolving to the same local output directory.
+- The lock does not yet coordinate legacy UI/project generation entry points across separate server processes. Until those entry points share the lock, operate one AutoActor server process per runtime. The API lock is not a distributed lock for arbitrary network filesystems.
 - Word-level alignment, subtitles, speaker diarization, automatic timeline placement, and automatic clip timing are out of scope.
 - Network timeout outcomes require same-ID retry/replay or manual journal reconciliation; a new request ID must not be used to bypass uncertainty.
 - Automated tests with fake adapters do not prove a real owner-workstation VoxCPM2 run.
 
 ## Revisit when
 
-Reconsider this ADR if cross-process locking becomes necessary, multiple concurrent AutoActor workers are required, the API needs TLS or a broader authenticated network perimeter, legal/licensing constraints change, or the product requires word-level timing/captions/automatic timeline placement.
+Reconsider this ADR if legacy UI/project generation routes must run concurrently across multiple AutoActor processes, multiple independent runtimes/workers are required, the shared output directory moves to a network filesystem, the API needs TLS or a broader authenticated network perimeter, legal/licensing constraints change, or the product requires word-level timing/captions/automatic timeline placement.
 
 ## Related documents
 
