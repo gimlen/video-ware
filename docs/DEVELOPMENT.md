@@ -426,7 +426,7 @@ For detailed GCVI processor configuration and cost optimization, see the **[GCVI
 
 Local TTS is managed by the Video Ware Worker. No AutoActor installation, second application, API token or user-launched server is required.
 
-The initial provisioner currently targets Windows x64 with Visual Studio 2022 C++ tools, CMake >=3.22.1 and the Vulkan SDK. From the repository root, run:
+The initial provisioner currently targets Windows x64 with Visual Studio 2022 C++ tools, CMake >=3.22.1 and the Vulkan SDK. It searches for CMake in PATH, the Visual Studio installation and standard install locations; `-CMakePath` can select a non-standard `cmake.exe`. From the repository root, run:
 
 ```powershell
 .\scripts\provision-local-tts.ps1 -AllowNetworkBootstrap -DataDir "$PWD\data\local-tts"
