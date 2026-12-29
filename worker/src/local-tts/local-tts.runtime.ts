@@ -283,7 +283,8 @@ export class LocalTtsRuntimeService implements OnApplicationShutdown {
   }
 
   private async stopChild(child: ChildProcess): Promise<void> {
-    if (child.exitCode !== null) {
+    // spawn() errors occur before a PID exists; there is no process to wait for.
+    if (child.pid === undefined || child.exitCode !== null) {
       await this.releaseRuntimeOwnershipLock();
       return;
     }
