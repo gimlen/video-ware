@@ -27,4 +27,20 @@ describe('local AutoActor TTS environment validation', () => {
     );
     expect(error).toBeDefined();
   });
+
+  it('accepts an empty token for loopback-only configurations', () => {
+    const { error } = validationSchema.validate(
+      { AUTOACTOR_TTS_API_TOKEN: '' },
+      { allowUnknown: true }
+    );
+    expect(error).toBeUndefined();
+  });
+
+  it('accepts a sufficiently long token for authenticated non-loopback use', () => {
+    const { error } = validationSchema.validate(
+      { AUTOACTOR_TTS_API_TOKEN: 'a'.repeat(32) },
+      { allowUnknown: true }
+    );
+    expect(error).toBeUndefined();
+  });
 });
