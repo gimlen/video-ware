@@ -168,7 +168,7 @@ export function TaskDetails({
     const subscribed = pb.collection('Media').subscribe(
       '*',
       (event) => {
-        if (event.record.UploadRef !== generatedUploadId) return;
+        if (disposed || event.record.UploadRef !== generatedUploadId) return;
         if (event.action === 'delete') {
           setGeneratedMediaId((current) =>
             current === event.record.id ? null : current
