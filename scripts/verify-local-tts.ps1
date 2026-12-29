@@ -158,6 +158,7 @@ try {
     )
     $workerTests = @(
         'src/local-tts/local-tts.engine.spec.ts',
+        'src/local-tts/local-tts.runtime.spec.ts',
         'src/local-tts/local-tts-speech.processor.spec.ts',
         'src/tasks/audio-generation-orchestrator.service.spec.ts',
         'src/config/__tests__/local-tts-config.spec.ts',
@@ -200,6 +201,7 @@ try {
         'webapp/src/components/task/task-type-filter.spec.ts',
         'worker/src/local-tts/local-tts.errors.ts',
         'worker/src/local-tts/local-tts.runtime.ts',
+        'worker/src/local-tts/local-tts.runtime.spec.ts',
         'worker/src/local-tts/local-tts.engine.ts',
         'worker/src/local-tts/local-tts.engine.spec.ts',
         'worker/src/local-tts/local-tts-speech.processor.ts',
