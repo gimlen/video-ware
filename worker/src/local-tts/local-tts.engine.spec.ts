@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { LocalTtsEngineService, inspectLocalTtsWav } from './local-tts.engine';
@@ -135,6 +136,84 @@ describe('LocalTtsEngineService', () => {
     expect(journal.backend).toBe('Vulkan');
     const artifact = await readFile(path.join(dataDir, 'artifacts', 'task-tts-1.wav'));
     expect(artifact.equals(wav)).toBe(true);
+  });
+
+  it('sends an approved speaker reference as multipart audio and journals its SHA-256', async () => {
+    const referenceBytes = Buffer.from([
+      0x49, 0x44, 0x33, 0x04, 0x00, 0x00, 0x00, 0x00,
+    ]);
+    const referenceSha256 = createHash('sha256')
+      .update(referenceBytes)
+      .digest('hex')
+      .toUpperCase();
+    const reference = {
+      mediaId: 'media-reference-1',
+      fileName: 'speaker-reference.mp3',
+      mimeType: 'audio/mpeg' as const,
+      audio: referenceBytes,
+      sha256: referenceSha256,
+      durationSeconds: 8,
+    };
+
+    const result = await engine.synthesize(
+      'task-tts-reference',
+      { ...payload, referenceMediaId: reference.mediaId },
+      reference
+    );
+
+    const request = mockFetch.mock.calls[0][1];
+    expect(request.headers).toEqual({ Accept: 'audio/wav' });
+    expect(request.body).toBeInstanceOf(FormData);
+    const form = request.body as FormData;
+    expect(form.get('input')).toBe(
+      '(A clear, steady, natural narrator; composed, neutral and articulate. Calm delivery)A short local narration.'
+    );
+    expect(form.get('seed')).toBe('42');
+    const speakerFile = form.get('speaker_ref') as File;
+    expect(speakerFile.name).toBe('speaker-reference.mp3');
+    expect(speakerFile.type).toBe('audio/mpeg');
+    expect(Buffer.from(await speakerFile.arrayBuffer())).toEqual(referenceBytes);
+
+    const journal = JSON.parse(
+      await readFile(
+        path.join(dataDir, 'journal', 'task-tts-reference.json'),
+        'utf8'
+      )
+    );
+    expect(journal.referenceMediaId).toBe(reference.mediaId);
+    expect(journal.referenceSha256).toBe(referenceSha256);
+    expect(result.referenceMediaId).toBe(reference.mediaId);
+    expect(result.referenceSha256).toBe(referenceSha256);
+  });
+
+  it('rejects a speaker reference whose bytes do not match its supplied SHA-256', async () => {
+    await expect(
+      engine.synthesize(
+        'task-tts-reference-hash',
+        { ...payload, referenceMediaId: 'media-reference-1' },
+        {
+          mediaId: 'media-reference-1',
+          fileName: 'speaker-reference.mp3',
+          mimeType: 'audio/mpeg',
+          audio: Buffer.from([0x49, 0x44, 0x33, 0x00]),
+          sha256: '0'.repeat(64),
+          durationSeconds: 5,
+        }
+      )
+    ).rejects.toThrow('SHA-256 does not match');
+    expect(runtime.ensureReady).not.toHaveBeenCalled();
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+
+  it('requires the worker to supply a reference for a Task payload that selects one', async () => {
+    await expect(
+      engine.synthesize('task-tts-reference-missing', {
+        ...payload,
+        referenceMediaId: 'media-reference-1',
+      })
+    ).rejects.toThrow('could not be loaded from this workspace');
+    expect(runtime.ensureReady).not.toHaveBeenCalled();
+    expect(mockFetch).not.toHaveBeenCalled();
   });
 
   it('rejects reuse of a Task ID with a changed payload without making another request', async () => {
