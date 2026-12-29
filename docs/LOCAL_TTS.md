@@ -2,37 +2,86 @@
 
 ## Current status
 
-Video Ware owns the TTS task, voice-design presets, runtime process lifecycle, request journal, WAV validation, Upload and Media pipeline. The worker starts and supervises a local `llama-server` child process bound only to `127.0.0.1`; users do not configure or launch a second application.
+Video Ware owns the TTS task, voice-direction presets, runtime process lifecycle, request journal, WAV validation, Upload and Media pipeline. The worker starts and supervises a local `llama-server` child process bound only to `127.0.0.1`; users do not configure or launch a second application.
 
-**Implementation status:** the local runtime manager, VoxCPM2 request adapter, local journal/lock, task routing and Video Ware voice presets are present on the feature branch. Runtime/model provisioning, real Windows/Vulkan compatibility, voice-reference selection, offline acceptance and live end-to-end rendering are still open. No real GPU synthesis is claimed.
+The branch now contains an automated Windows provisioning script, pinned runtime/model metadata checks, worker-managed process startup, the local synthesis journal, the voice preset endpoint and Task/Upload integration. The provisioning script has not yet been executed on the owner workstation. Windows/Vulkan compatibility, actual speech generation, offline acceptance and live Media/timeline/render remain unverified.
 
-## Pinned engine candidate
+## Exact pinned assets
 
-- Engine: `llama.cpp v1.2.0`
-- Upstream commit: `7b923e60af99239b876f33c192b736623ab573cf`
-- Runtime interface: `llama-server` TTS endpoint `/tts`
-- Model: VoxCPM2 GGUF plus matching `mmproj` GGUF
+**Inference engine**
 
-The versioned upstream documentation describes VoxCPM2 voice design through a natural-language description at the beginning of the text and voice cloning from a speaker WAV. The current Video Ware UI uses original built-in voice-direction presets; direct user speaker-reference selection is not implemented yet.
+- Project: `ggml-org/llama.cpp`
+- Version: `v1.2.0`
+- Commit: `7b923e60af99239b876f33c192b736623ab573cf`
+- Build target: `llama-server`
+- Build backend: Vulkan
+- License: MIT
 
-References:
+**Model package**
+
+- Project: `ggml-org/VoxCPM2-GGUF`
+- Revision: `7ea3060`
+- License: Apache-2.0 according to the upstream GGUF repository metadata.
+- Main model: `VoxCPM2-BF16.gguf`
+- Main model SHA-256: `64443012f0818a4397af4834d0203414103f97b2f8d3508f34a77f750d796eb8`
+- Audio mmproj: `mmproj-VoxCPM2-BF16.gguf`
+- mmproj SHA-256: `2d0be367461d11e12a8544487491936a8f1d61d70d5313bb25dd50a4693be2ee`
+
+The pair occupies approximately 5 GB on disk. The worker verifies both checksums before starting the process. Do not mix quantizations, substitute another revision, or rename a different asset into these paths.
+
+Upstream references:
+- https://github.com/ggml-org/llama.cpp/tree/v1.2.0
 - https://github.com/ggml-org/llama.cpp/blob/v1.2.0/docs/multimodal/tts.md
 - https://github.com/ggml-org/llama.cpp/blob/v1.2.0/tools/server/README.md
 - https://github.com/ggml-org/llama.cpp/blob/v1.2.0/docs/build.md
 - https://github.com/ggml-org/llama.cpp/blob/v1.2.0/LICENSE
+- https://huggingface.co/ggml-org/VoxCPM2-GGUF/tree/7ea3060
+
+The versioned TTS documentation describes voice design through a natural-language description at the beginning of the text and voice cloning from a speaker WAV. The current Video Ware UI uses original built-in voice-direction presets. User-selectable speaker reference media is not implemented yet.
+
+## One-time provisioning
+
+The repository provisions the engine and model directly into Video Ware's own data root. It does not create another user-managed application, service, repository or Git submodule.
+
+Requirements on the Windows x64 build machine:
+- Git and CMake on PATH;
+- Visual Studio 2022 with the Desktop development with C++ workload and MSVC x64 tools;
+- Vulkan SDK installed, with `VULKAN_SDK` set and `Include/vulkan/vulkan.h`, `Lib/vulkan-1.lib` and `Bin/glslc.exe` present.
+
+Run from the Video Ware repository root:
+
+```powershell
+.\scripts\provision-local-tts.ps1 -DataDir "$PWD\data\local-tts"
+```
+
+The script:
+1. Clones the `v1.2.0` source tag into the Video Ware data directory and verifies its exact commit and clean worktree.
+2. Configures CMake for the Vulkan backend and the `llama-server` target, then builds it with Visual Studio 2022.
+3. Copies the runtime files into the app-managed `runtime` directory and writes `runtime.manifest.json` with the exact engine version, commit, backend and executable SHA-256.
+4. Downloads the two BF16 model files from the pinned GGUF revision and verifies both expected SHA-256 values before moving them into `models`.
+5. Writes the model license/source notice alongside the weights.
+
+The script never overwrites an existing runtime/model file. If it finds a mismatched asset, incomplete staging directory, dirty source checkout or incompatible existing build directory, it stops and leaves the data in place for inspection. It can reuse a correctly provisioned runtime and verified model files.
+
+Initial provisioning needs network access to obtain the pinned source/model assets. After it completes, Worker generation does not need Internet access. The runtime binary, cloned engine source, model weights, journal, artifacts and logs remain under the local data root and are not committed to application Git.
 
 ## Runtime asset layout
 
-By default the worker expects:
-
 ```text
 <LOCAL_TTS_DATA_DIR>/
+  source/
+    llama.cpp/                 # pinned source checkout, managed by provisioner
+  build/
+    llama.cpp-v1.2.0-7b923e60/ # CMake build output/cache
   runtime/
-    llama-server.exe       # Windows
-    llama-server           # Linux/macOS
+    llama-server.exe
+    runtime.manifest.json
+    LLAMA-CPP-LICENSE.txt
+    ...runtime DLLs...
   models/
-    VoxCPM2.gguf
-    mmproj-VoxCPM2.gguf
+    VoxCPM2-BF16.gguf
+    mmproj-VoxCPM2-BF16.gguf
+    MODEL-NOTICES.txt
   journal/
     <task-id>.json
     .synthesis.lock
@@ -42,26 +91,22 @@ By default the worker expects:
     llama-server.log
 ```
 
-`LOCAL_TTS_DATA_DIR` defaults to `<WORKER_DATA_DIR>/local-tts`. Executable/model paths can be overridden with `LOCAL_TTS_EXECUTABLE_PATH`, `LOCAL_TTS_MODEL_PATH` and `LOCAL_TTS_MMPROJ_PATH`. Binary builds and model weights must not be committed to application Git history. Their exact release, license bundle and checksums must be pinned by the provisioning workstream before production use.
-
-**Provisioning is not automated yet.** The current runtime reports a clear missing-file error instead of downloading arbitrary binaries or model weights. A later setup flow must provision the pinned runtime and model into these directories, retain license notices/checksums, and verify offline readiness.
-
 ## Worker environment
 
 | Variable | Default | Purpose |
 |---|---:|---|
 | `LOCAL_TTS_ENABLED` | `true` | Enables the Video Ware-managed local runtime |
-| `LOCAL_TTS_DATA_DIR` | `./data/local-tts` under `WORKER_DATA_DIR` | Local TTS assets, journal and artifacts |
-| `LOCAL_TTS_EXECUTABLE_PATH` | `<dataDir>/runtime/llama-server.exe` on Windows | Pinned runtime executable |
-| `LOCAL_TTS_MODEL_PATH` | `<dataDir>/models/VoxCPM2.gguf` | VoxCPM2 backbone |
-| `LOCAL_TTS_MMPROJ_PATH` | `<dataDir>/models/mmproj-VoxCPM2.gguf` | Matching multimodal/audio projection file |
+| `LOCAL_TTS_DATA_DIR` | `./data/local-tts` under `WORKER_DATA_DIR` | Runtime, models, journal and artifacts |
+| `LOCAL_TTS_EXECUTABLE_PATH` | `<dataDir>/runtime/llama-server.exe` | Runtime executable override, still checked against manifest |
+| `LOCAL_TTS_MODEL_PATH` | `<dataDir>/models/VoxCPM2-BF16.gguf` | Main VoxCPM2 model path override, still checked against pinned SHA |
+| `LOCAL_TTS_MMPROJ_PATH` | `<dataDir>/models/mmproj-VoxCPM2-BF16.gguf` | Matching mmproj path override, still checked against pinned SHA |
 | `LOCAL_TTS_PORT` | `38881` | Internal loopback-only process port |
 | `LOCAL_TTS_GPU_LAYERS` | `99` | GPU offload request; lower if the GPU cannot fit all layers |
 | `LOCAL_TTS_STARTUP_TIMEOUT_MS` | `180000` | Runtime readiness timeout |
 | `LOCAL_TTS_REQUEST_TIMEOUT_MS` | `900000` | Per-synthesis timeout |
 | `LOCAL_TTS_MAX_AUDIO_BYTES` | `536870912` | Maximum WAV response size (512 MiB) |
-| `LOCAL_TTS_MODEL_REVISION` | `unverified-local-model` | Operator-supplied label for the exact local model package |
-| `LOCAL_TTS_BACKEND` | `unknown` | Informational backend label; must be verified on the host |
+
+The engine version/commit, model revision/hashes and required backend are pinned in Video Ware source code, not user-overridable environment values. Worker validates `runtime.manifest.json`, executable SHA-256, model SHA-256 and mmproj SHA-256 before launching inference.
 
 The `llama-server` process binds to `127.0.0.1` and is launched by the worker without a shell. The browser does not call it. Do not map the port to a public interface or expose it through a reverse proxy.
 
@@ -70,8 +115,8 @@ The `llama-server` process binds to `127.0.0.1` and is launched by the worker wi
 1. The authenticated Media page fetches Video Ware-owned voice presets from `/api-next/local-tts/voices`.
 2. Submitting the dialog creates a normal PocketBase `generate_speech` Task.
 3. BullMQ uses the Task ID as its job ID. The worker validates the Task, workspace and user identity.
-4. `LocalTtsEngineService` validates the voice preset and parameter ranges, fingerprints the normalized request and acquires the OS-level synthesis lock.
-5. The journal is checked before any inference. A matching completed request replays the WAV only after SHA-256 and WAV metadata checks.
+4. `LocalTtsEngineService` validates the voice preset and parameter ranges, fingerprints normalized inputs and acquires the exclusive local lock file.
+5. The journal is checked before inference. A matching completed request replays the WAV only after SHA-256 and WAV metadata checks.
 6. The worker starts or reuses its managed `llama-server` process, waits for `/health`, then submits the VoxCPM2 request.
 7. The result is checked as RIFF/WAVE PCM16 mono 48 kHz, bounded by the configured maximum, and saved with SHA-256 and provenance.
 8. The existing orchestrator writes the artifact through `StorageService` and finalizes an ordinary Upload.
@@ -85,7 +130,8 @@ The `llama-server` process binds to `127.0.0.1` and is launched by the worker wi
 - A matching `completed` record replays its artifact only if the stored bytes still match the journal SHA-256 and metadata.
 - Reusing a Task ID with changed inputs is a permanent conflict.
 - `running`, `unknown`, `failed`, corrupt-journal, missing-artifact or orphaned-artifact states never trigger automatic regeneration.
-- The OS lock is shared by worker processes using the same local TTS data directory. A competing task receives an explicitly retryable HTTP-style internal 503 error. A stale lock fails closed and requires manual inspection.
+- The lock is an exclusive-create file (`open(..., 'wx')`) in the local data directory. It coordinates worker processes sharing that directory. It is not an OS advisory lock that is automatically released after process crash.
+- A competing task receives an explicitly retryable `503`; a stale lock also fails closed. Inspect its PID/timestamp and verify no matching synthesis worker is active before removing the stale file manually.
 - If the worker loses contact after submitting a request, the outcome is recorded as `unknown`. BullMQ must not launch another synthesis automatically. Reconciliation must inspect the journal and artifact before the task is deliberately resumed.
 - The lock and journal must live on a local filesystem. Do not assume safe lock semantics on arbitrary network filesystems.
 
@@ -99,11 +145,11 @@ Do not delete a journal, stale lock or orphaned WAV as a routine retry mechanism
 
 ## Verification boundaries
 
-Repository tests cover the adapter, WAV validator, journal replay, fingerprint conflicts, unknown-result blocking, lock collision, Upload lifecycle and worker retry policy. Their presence does not mean they have passed.
+Focused tests are authored for the adapter, WAV validator, journal replay, fingerprint conflicts, unknown-result blocking, lock collision, runtime preflight, Upload lifecycle and worker retry policy. Their presence does not mean they have passed.
 
 Owner-workstation acceptance still needs to verify:
 
-1. Provision exact pinned engine/model assets with license notices and checksums.
+1. Run the provisioning script and check its exact exit code, engine manifest and model hashes.
 2. Confirm Worker startup readiness and graceful process shutdown.
 3. Run real VoxCPM2 voice design on the target Windows/Vulkan host; inspect the WAV and provenance.
 4. Repeat with user-authorized speaker reference audio after that feature is implemented.
