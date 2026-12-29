@@ -130,12 +130,12 @@ The `llama-server` process binds to `127.0.0.1` and is launched by the worker wi
 - The `running` journal record is persisted before submitting synthesis.
 - A matching `completed` record replays its artifact only if the stored bytes still match the journal SHA-256 and metadata.
 - Reusing a Task ID with changed inputs is a permanent conflict.
-- `running`, `unknown`, `failed`, corrupt-journal, missing-artifact or orphaned-artifact states never trigger automatic regeneration.
+- `running`, `unknown`, `failed`, corrupt-journal, missing-artifact or orphaned-artifact states never trigger automatic regeneration. Unknown/reconciliation states preserve the queued Upload; only confirmed permanent errors fail it.
 - Exactly one Worker process may own a given `LOCAL_TTS_DATA_DIR`. Its runtime manager holds `journal/.runtime.lock` for the lifetime of the child process, preventing a second Worker from trying to bind another `llama-server` to the same port. A second Worker fails closed with a non-retryable ownership error.
 - A separate `journal/.synthesis.lock` serializes individual inference requests. A competing synthesis receives an explicitly retryable `503`.
 - Both locks use exclusive file creation (`open(..., 'wx')`); they are not kernel advisory locks and are not automatically released after a process crash. Inspect PID/token/timestamp and verify no matching Worker or `llama-server` remains before removing a stale lock manually.
 - The runtime lock is released only after the managed child process has exited. If it does not exit after graceful/forced termination, the lock remains in place to prevent a second process from taking the port.
-- If the worker loses contact after submitting a request, the outcome is recorded as `unknown`. BullMQ must not launch another synthesis automatically. Reconciliation must inspect the journal and artifact before the task is deliberately resumed.
+- If the worker loses contact after submitting a request, the engine marks the journal `unknown` and exposes `outcomeUnknown=true` separately from BullMQ retryability. BullMQ must not launch another synthesis automatically, and the narration Upload remains `QUEUED` rather than being marked `FAILED`. A same-Task manual reconciliation/replay may reuse a `completed` journal; an `unknown` journal remains blocked until its journal/artifact are inspected. Confirmed permanent input/contract errors mark only a still-`QUEUED` Upload as `FAILED`; `PROCESSING`, `UPLOADED` and `READY` are never downgraded.
 - The lock and journal must live on a local filesystem. Do not assume safe lock semantics on arbitrary network filesystems.
 
 Runtime ownership lock: `journal/.runtime.lock` (one Worker per data root).
