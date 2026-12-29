@@ -110,6 +110,19 @@ describe('GET /api-next/local-tts/references', () => {
             },
           },
         },
+        {
+          id: 'media-long-1',
+          name: 'long-sample.wav',
+          label: 'Long sample',
+          duration: 31,
+          mediaType: 'audio',
+          expand: {
+            UploadRef: {
+              name: 'long-sample.wav',
+              externalPath: 'uploads/workspace-1/upload-long/original.wav',
+            },
+          },
+        },
       ],
     });
 
