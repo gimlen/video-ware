@@ -13,8 +13,12 @@ describe('AudioGenerationOrchestratorService', () => {
     create: vi.fn(),
     update: vi.fn(),
   };
+  const taskMutator = {
+    ensureFullIngestTask: vi.fn(),
+  };
   const pocketbase = {
     uploadMutator,
+    taskMutator,
     getClient: () => ({
       filter: (source: string, _bindings: Record<string, unknown>) => source,
     }),
@@ -59,6 +63,10 @@ describe('AudioGenerationOrchestratorService', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     uploadMutator.getFirstByFilter.mockResolvedValue(null);
+    taskMutator.ensureFullIngestTask.mockResolvedValue({
+      task: { id: 'full-ingest-1' },
+      created: true,
+    });
     uploadMutator.create.mockResolvedValue({
       id: 'upload-1',
       name: 'narration-task-tts-1.wav',
@@ -107,7 +115,12 @@ describe('AudioGenerationOrchestratorService', () => {
       externalPath: 'uploads/workspace-1/upload-1/original.wav',
       bytesUploaded: synthesis.audio.length,
     }));
+    expect(taskMutator.ensureFullIngestTask).toHaveBeenCalledWith(
+      'workspace-1', 'user-1', 'upload-1'
+    );
     expect(result).toEqual(expect.objectContaining({
+      fullIngestTaskId: 'full-ingest-1',
+      fullIngestTaskCreated: true,
       uploadId: 'upload-1',
       audioSha256: synthesis.audioSha256,
       durationSeconds: synthesis.durationSeconds,
@@ -131,6 +144,9 @@ describe('AudioGenerationOrchestratorService', () => {
     });
     await service.generate('task-tts-1', 'workspace-1', 'user-1', payload);
     expect(uploadMutator.create).not.toHaveBeenCalled();
+    expect(taskMutator.ensureFullIngestTask).toHaveBeenCalledWith(
+      'workspace-1', 'user-1', 'upload-1'
+    );
     expect(localEngine.synthesize).toHaveBeenCalledWith('task-tts-1', payload);
     expect(storage.upload).toHaveBeenCalledWith('uploads/workspace-1/upload-1/original.wav', synthesis.audio);
   });
