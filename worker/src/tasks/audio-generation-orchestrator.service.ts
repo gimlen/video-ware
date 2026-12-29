@@ -7,7 +7,8 @@ import {
   type GenerateSpeechPayload,
   type Upload,
 } from '@project/shared';
-import { AutoActorTtsClient, AutoActorTtsClientError } from '../local-tts/autoactor-tts.client';
+import { LocalTtsEngineService } from '../local-tts/local-tts.engine';
+import { LocalTtsEngineError } from '../local-tts/local-tts.errors';
 import { PocketBaseService } from '../shared/services/pocketbase.service';
 import { StorageService } from '../shared/services/storage.service';
 import { generateStoragePath } from '@project/shared/storage';
@@ -19,7 +20,7 @@ export class AudioGenerationOrchestratorService {
   constructor(
     private readonly pocketbaseService: PocketBaseService,
     private readonly storageService: StorageService,
-    private readonly autoActorTtsClient: AutoActorTtsClient,
+    private readonly localTtsEngine: LocalTtsEngineService,
     private readonly configService: ConfigService
   ) {}
 
@@ -30,11 +31,11 @@ export class AudioGenerationOrchestratorService {
     input: GenerateSpeechPayload
   ): Promise<Record<string, unknown>> {
     if (!/^[A-Za-z0-9_-]{1,64}$/.test(taskId)) {
-      throw new Error('Speech task ID is not a valid AutoActor request ID');
+      throw new LocalTtsEngineError('Speech task ID is invalid.');
     }
     const payload = GenerateSpeechPayloadSchema.parse(input);
     if (!workspaceId || !userId) {
-      throw new Error('generate_speech task is missing workspace or user context');
+      throw new LocalTtsEngineError('generate_speech task is missing workspace or user context');
     }
 
     const fileName = `narration-${taskId}.wav`;
@@ -42,10 +43,7 @@ export class AudioGenerationOrchestratorService {
       'WorkspaceRef = {:workspaceId} && UserRef = {:userId} && name = {:fileName}',
       { workspaceId, userId, fileName }
     );
-    let upload = await this.pocketbaseService.uploadMutator.getFirstByFilter(
-      uploadFilter
-    );
-
+    let upload = await this.pocketbaseService.uploadMutator.getFirstByFilter(uploadFilter);
     if (!upload) {
       upload = await this.pocketbaseService.uploadMutator.create({
         name: fileName,
@@ -59,9 +57,7 @@ export class AudioGenerationOrchestratorService {
     const failQueuedUpload = async (reason: string): Promise<void> => {
       // Preserve an already-uploaded record; it may already be visible to the
       // normal ingest pipeline from a previous successful storage write.
-      if (upload.status === UploadStatus.UPLOADED || upload.status === UploadStatus.READY) {
-        return;
-      }
+      if (upload.status === UploadStatus.UPLOADED || upload.status === UploadStatus.READY) return;
       try {
         await this.pocketbaseService.uploadMutator.update(upload.id, {
           status: UploadStatus.FAILED,
@@ -76,48 +72,29 @@ export class AudioGenerationOrchestratorService {
 
     const storagePath = generateStoragePath(workspaceId, upload.id, 'wav');
     if (upload.externalPath && upload.externalPath !== storagePath) {
-      const error = new AutoActorTtsClientError(
-        'Upload storage path does not match its deterministic task path'
-      );
+      const error = new LocalTtsEngineError('Upload storage path does not match its deterministic task path');
       await failQueuedUpload(error.message);
       throw error;
     }
 
-    // The task ID is the idempotency key. On a network timeout, the worker
-    // retries with this same ID; AutoActor replays a completed result or
-    // refuses an unknown/incomplete attempt without synthesizing again.
-    let synthesis: Awaited<ReturnType<AutoActorTtsClient['synthesize']>>;
+    // Task ID is the local synthesis idempotency key. A completed WAV is
+    // replayed from the Video Ware journal; an unknown outcome is not
+    // regenerated automatically under the same or a new ID.
+    let synthesis: Awaited<ReturnType<LocalTtsEngineService['synthesize']>>;
     try {
-      synthesis = await this.autoActorTtsClient.synthesize({
-        requestId: taskId,
-        text: payload.text,
-        voiceProfileId: payload.voiceProfileId,
-        seed: payload.seed,
-        ...(payload.instruction !== undefined
-          ? { instruction: payload.instruction }
-          : {}),
-        ...(payload.generationParameters
-          ? { generationParameters: payload.generationParameters }
-          : {}),
-      });
-
+      synthesis = await this.localTtsEngine.synthesize(taskId, payload);
       if (synthesis.audio.length <= 0) {
-        throw new AutoActorTtsClientError(
-          'AutoActor returned an empty WAV artifact'
-        );
+        throw new LocalTtsEngineError('The local TTS engine returned an empty WAV artifact.');
       }
       if (
-        synthesis.requestId !== taskId ||
+        synthesis.taskId !== taskId ||
         synthesis.voiceProfileId !== payload.voiceProfileId ||
-        !/^[0-9A-F]{64}$/.test(synthesis.audioSha256) ||
-        !/^[0-9A-F]{64}$/.test(synthesis.referenceSha256)
+        !/^[0-9A-F]{64}$/.test(synthesis.audioSha256)
       ) {
-        throw new AutoActorTtsClientError(
-          'AutoActor response provenance is incomplete or inconsistent'
-        );
+        throw new LocalTtsEngineError('Local TTS response provenance is incomplete or inconsistent.');
       }
     } catch (error) {
-      if (error instanceof AutoActorTtsClientError && !error.retryable) {
+      if (error instanceof LocalTtsEngineError && !error.retryable) {
         await failQueuedUpload(error.message);
       }
       throw error;
@@ -130,25 +107,22 @@ export class AudioGenerationOrchestratorService {
     await this.storageService.upload(storagePath, synthesis.audio);
 
     // Replaying the same Task after the ingest pipeline has advanced this
-    // Upload must not move it backwards to UPLOADED. Preserve an existing
-    // post-finalization state; only unfinished/failed records transition in.
+    // Upload must not move it backwards to UPLOADED.
     const finalUploadStatus =
-      upload.status === UploadStatus.PROCESSING ||
-      upload.status === UploadStatus.READY
+      upload.status === UploadStatus.PROCESSING || upload.status === UploadStatus.READY
         ? upload.status
         : UploadStatus.UPLOADED;
 
-    const finalizedUpload: Upload =
-      await this.pocketbaseService.uploadMutator.update(upload.id, {
-        name: fileName,
-        size: synthesis.audio.length,
-        status: finalUploadStatus,
-        storageBackend: storageType,
-        externalPath: storagePath,
-        bytesUploaded: synthesis.audio.length,
-        storageConfig: { type: storageType },
-        errorMessage: '',
-      });
+    const finalizedUpload: Upload = await this.pocketbaseService.uploadMutator.update(upload.id, {
+      name: fileName,
+      size: synthesis.audio.length,
+      status: finalUploadStatus,
+      storageBackend: storageType,
+      externalPath: storagePath,
+      bytesUploaded: synthesis.audio.length,
+      storageConfig: { type: storageType },
+      errorMessage: '',
+    });
 
     const result = {
       uploadId: finalizedUpload.id,
@@ -161,7 +135,6 @@ export class AudioGenerationOrchestratorService {
       channels: synthesis.channels,
       bitDepth: synthesis.bitDepth,
       voiceProfileId: synthesis.voiceProfileId,
-      referenceSha256: synthesis.referenceSha256,
       seed: payload.seed,
       adapter: synthesis.adapter,
       adapterVersion: synthesis.adapterVersion,
