@@ -70,9 +70,10 @@ export class AudioGenerationOrchestratorService {
     }
 
     const failQueuedUpload = async (reason: string): Promise<void> => {
-      // Preserve an already-uploaded record; it may already be visible to the
-      // normal ingest pipeline from a previous successful storage write.
-      if (upload.status === UploadStatus.UPLOADED || upload.status === UploadStatus.READY) return;
+      // Only a newly queued narration Upload belongs to this failed
+      // synthesis attempt. Never downgrade a record already owned by ingest
+      // or visible to the normal Media pipeline.
+      if (upload.status !== UploadStatus.QUEUED) return;
       try {
         await this.pocketbaseService.uploadMutator.update(upload.id, {
           status: UploadStatus.FAILED,
