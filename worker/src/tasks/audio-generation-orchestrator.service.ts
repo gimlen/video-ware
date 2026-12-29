@@ -289,6 +289,17 @@ export class AudioGenerationOrchestratorService {
           'Speaker reference file must be a non-empty WAV/MP3 no larger than 32 MiB.'
         );
       }
+      if (
+        !Number.isSafeInteger(upload.size) ||
+        upload.size <= 0 ||
+        fileStat.size !== upload.size ||
+        (typeof upload.bytesUploaded === 'number' &&
+          upload.bytesUploaded !== upload.size)
+      ) {
+        throw new LocalTtsEngineError(
+          'Speaker reference bytes do not match the finalized Upload size.'
+        );
+      }
 
       const audio = await readFile(localPath);
       const validWav =
