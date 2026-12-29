@@ -334,6 +334,27 @@ describe('LocalTtsEngineService', () => {
     expect(mockFetch).toHaveBeenCalledTimes(1);
   });
 
+  it('blocks a journal whose task ID does not match its filename', async () => {
+    await engine.synthesize('task-tts-journal-identity', payload);
+    const journalPath = path.join(
+      dataDir,
+      'journal',
+      'task-tts-journal-identity.json'
+    );
+    const journal = JSON.parse(await readFile(journalPath, 'utf8')) as {
+      taskId: string;
+    };
+    journal.taskId = 'task-tts-other';
+    await writeFile(journalPath, JSON.stringify(journal, null, 2));
+
+    await expect(
+      engine.synthesize('task-tts-journal-identity', payload)
+    ).rejects.toMatchObject({
+      outcomeUnknown: true,
+    });
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+  });
+
   it('journals an unknown outcome and refuses automatic regeneration on retry', async () => {
     mockFetch.mockRejectedValueOnce(new Error('connection reset'));
     await expect(engine.synthesize('task-tts-3', payload)).rejects.toMatchObject({
