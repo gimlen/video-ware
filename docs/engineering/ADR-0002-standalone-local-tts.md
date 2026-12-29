@@ -62,7 +62,7 @@ The versioned upstream TTS documentation lists VoxCPM2, voice design from a lead
 - Bind the engine to loopback only. No public listener, browser connection or remote API token.
 - Validate RIFF/WAVE structure and actual sample metadata. The current adapter expects PCM16 mono 48 kHz; confirm this with real VoxCPM2 output before marking live acceptance.
 - Preserve workspace/user authorization for reference media and output Upload records.
-- Generated narration must continue through the existing Upload → `full_ingest` → Media pipeline. Do not create a parallel media catalogue or timeline.
+- Generated narration must continue through the existing Upload → `full_ingest` → Media pipeline. The Upload hook remains authoritative; the narration orchestrator adds an idempotent `ensureFullIngestTask` fallback for hook task-creation failures. Do not create Media directly, a parallel media catalogue or timeline.
 
 ## Consequences
 
