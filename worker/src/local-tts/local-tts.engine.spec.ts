@@ -45,6 +45,7 @@ describe('LocalTtsEngineService', () => {
 
   beforeEach(async () => {
     vi.clearAllMocks();
+    runtime.backend = 'Vulkan';
     dataDir = await mkdtemp(path.join(os.tmpdir(), 'video-ware-local-tts-'));
     wav = makePcm16Mono48kWav();
     runtime.ensureReady.mockResolvedValue(new URL('http://127.0.0.1:38881'));
@@ -138,6 +139,17 @@ describe('LocalTtsEngineService', () => {
     expect(artifact.equals(wav)).toBe(true);
   });
 
+  it('refuses to journal a new request when the runtime backend is not verified', async () => {
+    runtime.backend = 'unknown';
+    await expect(engine.synthesize('task-tts-backend-unknown', payload)).rejects.toThrow(
+      'did not report its verified inference backend'
+    );
+    expect(mockFetch).not.toHaveBeenCalled();
+    await expect(
+      readFile(path.join(dataDir, 'journal', 'task-tts-backend-unknown.json'))
+    ).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
   it('sends an approved speaker reference as multipart audio and journals its SHA-256', async () => {
     const referenceBytes = Buffer.from([
       0x49, 0x44, 0x33, 0x04, 0x00, 0x00, 0x00, 0x00,
@@ -166,7 +178,7 @@ describe('LocalTtsEngineService', () => {
     expect(request.body).toBeInstanceOf(FormData);
     const form = request.body as FormData;
     expect(form.get('input')).toBe(
-      '(A clear, steady, natural narrator; composed, neutral and articulate. Calm delivery)A short local narration.'
+      '(A clear, steady, natural narrator with precise articulation and an even, measured pace. Calm delivery)A short local narration.'
     );
     expect(form.get('seed')).toBe('42');
     const speakerFile = form.get('speaker_ref') as File;
