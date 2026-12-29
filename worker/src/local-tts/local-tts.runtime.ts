@@ -74,10 +74,10 @@ export class LocalTtsRuntimeService implements OnApplicationShutdown {
       return this.baseUrl;
     }
     await this.verifyProvisionedAssets();
-    await this.acquireRuntimeOwnershipLock();
     const logDir = path.join(this.dataDir, 'logs');
     await fs.mkdir(logDir, { recursive: true });
     const logPath = path.join(logDir, 'llama-server.log');
+    await this.acquireRuntimeOwnershipLock();
     const gpuLayers = this.configService.get<number>('localTts.gpuLayers', 99);
     const port = this.configService.get<number>('localTts.port', 38881);
     const args = [
@@ -136,12 +136,16 @@ export class LocalTtsRuntimeService implements OnApplicationShutdown {
     await fs.mkdir(journalDir, { recursive: true });
     const lockPath = path.join(journalDir, '.runtime.lock');
     const token = randomUUID();
-    let handle: import('node:fs/promises').FileHandle;
+    let handle: import('node:fs/promises').FileHandle | undefined;
     try {
       handle = await fs.open(lockPath, 'wx', 0o600);
       await handle.writeFile(JSON.stringify({ pid: process.pid, token, startedAt: new Date().toISOString() }));
       await handle.sync();
     } catch (error) {
+      if (handle) {
+        await handle.close().catch(() => undefined);
+        await fs.unlink(lockPath).catch(() => undefined);
+      }
       if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
         let owner = 'owner metadata unavailable';
         try { owner = await fs.readFile(lockPath, 'utf8'); } catch { /* preserve original lock error */ }
