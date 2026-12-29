@@ -89,8 +89,11 @@ export abstract class BaseSimpleProcessor<
     if (unrecoverable || attemptsMade >= maxAttempts) {
       // A permanent input/service error must fail immediately; retrying it
       // cannot recover and may spend the entire backoff budget needlessly.
+      const failureReason = unrecoverable
+        ? 'failed permanently'
+        : `exhausted all ${maxAttempts} retry attempts`;
       this.logger.error(
-        `Job ${job.id} exhausted all ${maxAttempts} retry attempts for task ${job.data.taskId}: ${error.message}`
+        `Job ${job.id} ${failureReason} for task ${job.data.taskId}: ${error.message}`
       );
 
       await this.updateTask(job.data.taskId, {
