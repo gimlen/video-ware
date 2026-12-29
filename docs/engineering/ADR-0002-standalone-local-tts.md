@@ -26,7 +26,7 @@ Engine:
 - License: MIT; the provisioner retains the upstream LICENSE notice.
 
 Model package:
-- `ggml-org/VoxCPM2-GGUF`, revision `7ea3060`.
+- `ggml-org/VoxCPM2-GGUF`, revision `7ea3060b0878d56dc14325b24daadd18de7a943c`.
 - `VoxCPM2-BF16.gguf`, SHA-256 `64443012f0818a4397af4834d0203414103f97b2f8d3508f34a77f750d796eb8`.
 - `mmproj-VoxCPM2-BF16.gguf`, SHA-256 `2d0be367461d11e12a8544487491936a8f1d61d70d5313bb25dd50a4693be2ee`.
 - Apache-2.0 per the upstream GGUF repository metadata; preserve the attribution/license notice.
@@ -88,4 +88,4 @@ Trade-offs: initial provisioning requires Git, CMake, Visual Studio 2022 C++ too
 - https://github.com/ggml-org/llama.cpp/blob/v1.2.0/tools/server/README.md
 - https://github.com/ggml-org/llama.cpp/blob/v1.2.0/docs/build.md
 - https://github.com/ggml-org/llama.cpp/blob/v1.2.0/LICENSE
-- https://huggingface.co/ggml-org/VoxCPM2-GGUF/tree/7ea3060
+- https://huggingface.co/ggml-org/VoxCPM2-GGUF/tree/7ea3060b0878d56dc14325b24daadd18de7a943c
