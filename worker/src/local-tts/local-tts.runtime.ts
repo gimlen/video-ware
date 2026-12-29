@@ -111,7 +111,8 @@ export class LocalTtsRuntimeService implements OnApplicationShutdown {
     child.on('error', (error) => {
       this.processError = error.message;
       this.logger.error('llama-server process error: ' + error.message);
-      void this.releaseRuntimeOwnershipLock();
+      // Keep ownership until exit is confirmed. A spawn failure has no PID and
+      // is cleaned up by stopChild(); an uncertain live process must keep lock.
     });
     child.on('exit', (code, signal) => {
       this.processError = 'llama-server exited (code=' + code + ', signal=' + signal + ').';
@@ -216,10 +217,10 @@ export class LocalTtsRuntimeService implements OnApplicationShutdown {
     const expectedModelSha256 = this.configService.get<string>('localTts.modelSha256');
     const expectedMmprojSha256 = this.configService.get<string>('localTts.mmprojSha256');
     if (!expectedModelSha256 || modelSha256 !== expectedModelSha256.toLowerCase()) {
-      throw new LocalTtsEngineError('The VoxCPM2 model SHA-256 does not match the pinned ggml-org/VoxCPM2-GGUF@7ea3060 asset.');
+      throw new LocalTtsEngineError('The VoxCPM2 model SHA-256 does not match the pinned ggml-org/VoxCPM2-GGUF@7ea3060b0878d56dc14325b24daadd18de7a943c asset.');
     }
     if (!expectedMmprojSha256 || mmprojSha256 !== expectedMmprojSha256.toLowerCase()) {
-      throw new LocalTtsEngineError('The VoxCPM2 mmproj SHA-256 does not match the pinned ggml-org/VoxCPM2-GGUF@7ea3060 asset.');
+      throw new LocalTtsEngineError('The VoxCPM2 mmproj SHA-256 does not match the pinned ggml-org/VoxCPM2-GGUF@7ea3060b0878d56dc14325b24daadd18de7a943c asset.');
     }
     this.runtimeBackend = manifest.backend;
   }
