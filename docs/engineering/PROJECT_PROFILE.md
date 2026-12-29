@@ -38,12 +38,12 @@ Video Ware is a browser-based media editor with a Media library, multi-track tim
 ## Standalone local voiceover path
 
 1. Media page opens `GenerateVoiceoverDialog`.
-2. An authenticated Next.js route returns the Video Ware-owned voice-direction presets from shared code. It does not call another service.
+2. Authenticated Next.js routes return the Video Ware-owned voice-direction presets and eligible audio references from the current workspace. They do not call another service or expose storage paths to the browser.
 3. The webapp creates a PocketBase Task of type `generate_speech`.
 4. The Worker routes the Task to BullMQ `SPEECH` and validates Task/workspace/user identity.
-5. `LocalTtsEngineService` validates the selected preset and request, fingerprints the inputs and acquires the local exclusive-create lock.
-6. `LocalTtsRuntimeService` validates the pinned runtime manifest and model SHA-256 values, starts or reuses the loopback-only `llama-server` process, and checks `/health`.
-7. The worker sends the voice-design prompt to the local VoxCPM2 endpoint, validates RIFF/WAVE PCM16 mono 48 kHz, and records the output SHA-256/provenance in a local journal.
+5. `LocalTtsEngineService` validates the selected voice direction and request, fingerprints the inputs plus any reference Media ID/SHA-256 and acquires the local exclusive-create lock.
+6. `LocalTtsRuntimeService` validates the pinned runtime manifest and model SHA-256 values, starts or reuses the loopback-only `llama-server` process, checks `/health`, and verifies `/props.model_path` matches the model managed by this Worker.
+7. The worker sends either a voice-design prompt or an existing same-workspace WAV/MP3 speaker reference as multipart `speaker_ref`. It validates RIFF/WAVE PCM16 mono 48 kHz and records the output SHA-256/provenance plus reference Media ID/SHA-256 in the local journal.
 8. The orchestrator stores the WAV through `StorageService` and finalizes an ordinary Upload.
 9. The existing Upload/full_ingest path creates/reuses normal audio Media.
 
@@ -70,7 +70,7 @@ The user does not maintain or launch a second app/service. Initial provisioning 
 - `journal/.synthesis.lock` serializes individual inference calls. Both use exclusive file creation, not OS advisory locks, and remain after an abrupt process death. Stale locks fail closed and require manual inspection before removal.
 - A runtime lock is released only after the managed child process exits; if termination cannot be confirmed, the lock is retained to avoid launching another server on the same port.
 - Use a local filesystem for journal and lock paths; arbitrary network filesystem semantics are not assumed.
-- The current UI has four Video Ware-owned voice-direction presets. User-selectable speaker reference media, workspace-authorized reference upload and voice cloning from that UI are not implemented yet, although the pinned engine has a speaker-reference API.
+- The UI has four Video Ware-owned voice-direction presets and can select an existing WAV/MP3 Audio Media record from the same workspace as a speaker reference. The worker independently checks Media/Upload workspace identity, Upload status/path, file signature, size, duration and SHA-256. Direct file upload from the narration dialog is not provided; add the audio to the workspace through the existing upload flow.
 - The engine adapter currently requires PCM16 mono 48 kHz WAV. That output-format assumption is covered by tests as written but still needs a real VoxCPM2 run to verify.
 - Word-level timing/alignment, captions, diarization and automatic timeline placement remain out of scope.
 
