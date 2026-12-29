@@ -115,7 +115,10 @@ export class AutoActorTtsClient {
 
   private endpoint(path: string): URL {
     const url = this.baseUrl;
-    url.pathname = `${url.pathname.replace(/\\/+$/, '')}${path}`;
+    const basePath = url.pathname.endsWith('/')
+      ? url.pathname.slice(0, -1)
+      : url.pathname;
+    url.pathname = `${basePath}${path}`;
     url.search = '';
     url.hash = '';
     return url;
