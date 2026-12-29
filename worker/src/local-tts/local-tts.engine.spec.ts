@@ -90,6 +90,10 @@ describe('LocalTtsEngineService', () => {
 
   it('generates once and replays a verified completed artifact for the same Task ID', async () => {
     const first = await engine.synthesize('task-tts-1', payload);
+    // A replay after worker restart does not necessarily have an active
+    // runtime instance from which to read backend metadata. It must use the
+    // completed journal's backend provenance.
+    runtime.backend = 'unknown';
     const second = await engine.synthesize('task-tts-1', payload);
     expect(first.audioSha256).toMatch(/^[0-9A-F]{64}$/);
     expect(second.audioSha256).toBe(first.audioSha256);
