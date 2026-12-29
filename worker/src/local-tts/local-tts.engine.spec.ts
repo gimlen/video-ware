@@ -32,7 +32,7 @@ describe('LocalTtsEngineService', () => {
   let dataDir: string;
   let wav: Buffer;
   let engine: LocalTtsEngineService;
-  const runtime = { ensureReady: vi.fn() };
+  const runtime = { ensureReady: vi.fn(), backend: 'Vulkan' };
   const mockFetch = vi.fn();
   const payload = {
     text: 'A short local narration.',
