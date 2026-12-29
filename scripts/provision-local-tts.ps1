@@ -212,6 +212,8 @@ function Ensure-Runtime {
             '-S', $SourcePath, '-B', $buildPath,
             '-G', 'Visual Studio 17 2022', '-A', 'x64',
             '-DGGML_VULKAN=ON',
+            '-DLLAMA_BUILD_COMMON=ON',
+            '-DLLAMA_BUILD_TOOLS=ON',
             '-DLLAMA_BUILD_SERVER=ON',
             '-DLLAMA_BUILD_TESTS=OFF',
             '-DLLAMA_BUILD_EXAMPLES=OFF',
@@ -270,6 +272,14 @@ try {
     Write-Host "Video Ware local TTS data root: $DataDir"
     $gitExe = Assert-RequiredCommand -Name 'git'
     $cmakeExe = Assert-RequiredCommand -Name 'cmake'
+    $cmakeVersionText = (& $cmakeExe --version 2>&1 | Select-Object -First 1)
+    if ($LASTEXITCODE -ne 0 -or [string]$cmakeVersionText -notmatch 'cmake version (\d+\.\d+\.\d+)') {
+        throw 'Could not determine the installed CMake version.'
+    }
+    $cmakeVersion = [version]$Matches[1]
+    if ($cmakeVersion -lt [version]'3.22.1') {
+        throw "CMake 3.22.1 or newer is required for the pinned llama.cpp Vulkan build; found $cmakeVersion."
+    }
     $sdk = Assert-VulkanSdk
     $vs = Assert-VisualStudio2022
     Write-Host "Visual Studio toolchain: $vs"
