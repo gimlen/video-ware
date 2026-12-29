@@ -1,46 +1,54 @@
 # ADR-0002: Make local TTS a native Video Ware subsystem
 
-- **Status:** Accepted product direction; implementation pending.
+- **Status:** Accepted product direction; implementation in progress; owner-host acceptance pending.
 - **Date:** 2026-12-29
 - **Supersedes:** ADR-0001 (separate AutoActor HTTP runtime).
-- **Scope:** gimlen/video-ware only.
+- **Scope:** `gimlen/video-ware` only.
 
 ## Context
 
 The product requirement is a standalone Video Ware application. The user must not need a second custom application, checkout, server, API contract, runtime journal, API token, or separate project lifecycle to create narration.
 
-The previous feature direction delegated essential behavior to AutoActor: voice catalogue and reference validation; VoxCPM2 runtime invocation; durable request journal and completed WAV replay; process-level locking and diagnostics. This is a product-level dependency, not merely an optional network integration.
-
-Video Ware is AGPL-3.0-only. AutoActor is proprietary. AutoActor source must not be copied or adapted into Video Ware.
+The previous feature direction delegated the voice catalogue, reference validation, VoxCPM2 runtime invocation, durable request journal, replay and lock to AutoActor. That made AutoActor a product-level dependency. Copying its proprietary source into this AGPL-3.0-only repository is not acceptable.
 
 ## Decision
 
-Implement narration as a first-party Video Ware subsystem. Video Ware owns the UI, workspace permissions and voice selection; generate_speech Task and BullMQ lifecycle; local runtime discovery, provisioning, health and process supervision; voice-design presets and user-selected reference audio; request identity, payload fingerprinting, durable journal, locking and crash recovery; WAV validation, normalization, provenance and SHA-256; Upload creation/finalization through the existing StorageService; and the existing Upload to full_ingest to Media pipeline and timeline/render path.
+Implement narration as a first-party Video Ware subsystem. Video Ware owns the UI, workspace permissions and voice selection; `generate_speech` Task and BullMQ lifecycle; local runtime provisioning, health and process supervision; voice-direction presets and future user-selected reference audio; request identity, payload fingerprinting, durable journal, locking and crash recovery; WAV validation, normalization, provenance and SHA-256; Upload creation/finalization through the existing `StorageService`; and the existing Upload → `full_ingest` → Media pipeline and timeline/render path.
 
-The inference engine is an implementation dependency, not a second user-managed application. The NestJS Worker launches and supervises a pinned llama.cpp inference process as its child. It binds to loopback only and is never exposed to the browser or network. Video Ware owns the binary/model paths, compatibility checks, command construction, timeout/termination, output validation and diagnostics.
+The inference engine is an implementation dependency, not a second user-managed application. The NestJS Worker launches and supervises a pinned `llama.cpp` inference process as its child. It binds to loopback only and is never exposed to the browser or network. A repository-owned PowerShell provisioner obtains/builds the pinned runtime and model into Video Ware's data root.
 
-## Engine candidate and versioning
+## Pinned engine and model
 
-Initial engine candidate: llama.cpp v1.2.0, upstream commit 7b923e60af99239b876f33c192b736623ab573cf. The internal engine interface is the llama-server TTS endpoint, with process lifecycle owned by Worker.
+Engine:
+- `llama.cpp v1.2.0`, commit `7b923e60af99239b876f33c192b736623ab573cf`.
+- Runtime interface: `llama-server` TTS endpoint; Worker owns process lifecycle.
+- Initial provisioning target: Windows x64 with Vulkan backend.
+- License: MIT; the provisioner retains the upstream LICENSE notice.
 
-The versioned upstream TTS documentation lists VoxCPM2. It documents voice design via a natural-language description at the start of the prompt and speaker cloning from a speaker WAV. The server supports TTS requests using the /v1/audio/speech and /tts endpoints. The generic llama-tts executable is explicitly described as a playground, not production-ready, and is not the selected runtime interface.
+Model package:
+- `ggml-org/VoxCPM2-GGUF`, revision `7ea3060`.
+- `VoxCPM2-BF16.gguf`, SHA-256 `64443012f0818a4397af4834d0203414103f97b2f8d3508f34a77f750d796eb8`.
+- `mmproj-VoxCPM2-BF16.gguf`, SHA-256 `2d0be367461d11e12a8544487491936a8f1d61d70d5313bb25dd50a4693be2ee`.
+- Apache-2.0 per the upstream GGUF repository metadata; preserve the attribution/license notice.
 
-This candidate is not yet live-validated on the owner workstation. The exact Windows/Vulkan build, model package, model license bundle and asset checksums must be pinned before release.
+The versioned upstream TTS documentation lists VoxCPM2, voice design from a leading natural-language description and speaker-WAV cloning. The `llama-tts` CLI is explicitly a playground, not production-ready; the selected interface is the worker-supervised server process.
+
+`scripts/provision-local-tts.ps1` has been added. It checks Git/CMake/Visual Studio/Vulkan prerequisites, fetches the pinned llama.cpp tag, verifies the exact commit and clean source state, builds only `llama-server` with Vulkan, writes a runtime manifest with executable SHA-256, downloads both model files and verifies their fixed SHA-256 values. The script is code-complete enough for owner execution but has not yet been run on the target workstation.
 
 ## Dependency and offline policy
 
 - No AutoActor source dependency, process, HTTP client, endpoint, API token, request journal or separate repository is permitted in the target design.
 - No remote TTS API, paid service or cloud fallback is added.
-- Engine binaries and model weights are large third-party runtime assets and must not be committed to application Git history. Video Ware must manage their local paths, compatibility, checksums, installation/import and readiness status. The engine revision is pinned; do not use unpinned nightly downloads.
-- Initial provisioning may require a deliberate download or an offline import package. After provisioning, the generation path must work with network access disabled.
-- Runtime source/build provenance and third-party notices must be retained. Do not add a Git submodule or ask the user to maintain a separate checkout.
+- Engine source, binaries, model weights, journal, artifacts and logs are managed under the local Video Ware data root and are not committed to application Git history.
+- The provisioner obtains a pinned source/model package; after provisioning, the generation path must work with network access disabled.
+- Do not use an unpinned nightly or silently download arbitrary model updates. Model/runtime hashes and version identity are checked before inference.
 
 ## Licensing
 
 - Keep Video Ware's own code under its existing AGPL-3.0-only license.
-- llama.cpp is MIT-licensed. Any redistributed executable/source must retain the required MIT copyright and license notices.
-- The exact VoxCPM2 GGUF/model packaging license and notices must be checked when the model asset is pinned. Do not assume the license of the original upstream Python model automatically governs every converted GGUF package.
-- Do not copy proprietary AutoActor code, profile catalogues, voice-reference assets or its journal format. Reimplement product requirements against the public engine contract.
+- `llama.cpp` is MIT-licensed. Preserve its copyright/license notice with the locally provisioned runtime/source.
+- The exact VoxCPM2 GGUF package is pinned to the upstream repository revision and SHA-256 values above; preserve the Apache-2.0 attribution notice.
+- Do not copy proprietary AutoActor code, profile catalogues, voice-reference assets or its journal format. The Video Ware presets and journal are original implementations.
 
 ## Reliability and security requirements
 
@@ -48,38 +56,31 @@ This candidate is not yet live-validated on the owner workstation. The exact Win
 - Persist a normalized payload fingerprint and engine/model identity before starting inference.
 - Reuse a verified completed WAV for an identical Task ID; never launch another synthesis merely because an earlier caller timed out.
 - Treat a crash after inference begins but before a verified result is journaled as requiring reconciliation. Do not blindly regenerate.
-- Serialize access to the local runtime/model unless bounded concurrency is explicitly supported and tested. Unknown/stale locks fail closed and recovery is explicit/auditable.
-- Spawn the process without a shell; validate all paths and arguments; bound runtime, output size and stderr; kill the process tree on timeout/cancellation where supported.
+- Serialize access to the local runtime/model. The current lock uses exclusive file creation (`open('wx')`) in the local data root; it coordinates processes sharing that path but does not auto-release on process crash. Stale locks fail closed and need explicit inspection/recovery.
+- Spawn the process without a shell; validate all paths and arguments; bound runtime, output size and stderr; kill the process on timeout/cancellation where supported.
 - Bind the engine to loopback only. No public listener, browser connection or remote API token.
-- Validate RIFF/WAVE structure and actual sample metadata. Normalize to the Video Ware audio-ingest contract only through an explicit tested conversion.
+- Validate RIFF/WAVE structure and actual sample metadata. The current adapter expects PCM16 mono 48 kHz; confirm this with real VoxCPM2 output before marking live acceptance.
 - Preserve workspace/user authorization for reference media and output Upload records.
-- Generated narration must continue through the existing Upload to full_ingest to Media pipeline. Do not create a parallel media catalogue or timeline.
-
-## Alternatives considered
-
-1. Keep the AutoActor HTTP service. Rejected because it requires a second custom application, service, repository, API token and runtime state.
-2. Copy AutoActor source into Video Ware. Rejected because it crosses a proprietary/AGPL source boundary.
-3. Implement VoxCPM2 inference from scratch in NestJS. Rejected as an unjustified reimplementation of a complex model runtime.
-4. Supervise a pinned local llama.cpp runtime from the Video Ware Worker. Chosen as the smallest practical boundary: Video Ware owns lifecycle and product state; the inference process is internal and never user-managed.
-5. Use a paid/cloud TTS provider. Rejected because the product is local-first and must not transmit narration text or reference audio to a third party.
+- Generated narration must continue through the existing Upload → `full_ingest` → Media pipeline. Do not create a parallel media catalogue or timeline.
 
 ## Consequences
 
-Positive: one application repository and one product lifecycle; no AutoActor checkout, service process, API token or runtime network dependency; voice presets/references, journaling, retries and output storage become Video Ware-owned behavior; existing Task, Upload, Media and timeline remain authoritative.
+Positive: one application repository and one product lifecycle; no AutoActor checkout, service process, API token or runtime network dependency; Video Ware owns voice presets, journaling, retries and output storage; existing Task, Upload, Media and timeline remain authoritative.
 
-Trade-offs: first installation must provision a compatible runtime and model unless supplied offline; model downloads and binary builds are large and platform-specific; VoxCPM2 execution, Windows Vulkan behavior, voice quality and resource usage require owner-workstation validation; third-party runtime and model licenses/notices must be shipped correctly.
+Trade-offs: initial provisioning requires Git, CMake, Visual Studio 2022 C++ tools, Vulkan SDK and network access to obtain the pinned assets; the model package is about 5 GB on disk; GPU memory, build compatibility, VoxCPM2 quality and runtime performance need owner-workstation validation; the current UI does not yet expose speaker-reference uploads.
 
 ## Acceptance gates
 
-1. No source or runtime code path references AutoActor or autoactor.tts.v1.
+1. No source or runtime code path requires AutoActor or `autoactor.tts.v1`.
 2. Video Ware identifies missing/incompatible runtime/model assets without contacting another project.
-3. An operator can provision the engine and model once, then disable network access.
-4. A local Task synthesizes text to valid WAV through the worker-managed child process.
-5. Voice-design presets and workspace-authorized reference WAVs work.
-6. Same-Task replay, crash recovery, concurrency lock and permanent/transient failure paths are tested.
-7. The WAV becomes exactly one normal Upload, then exactly one Media record through the existing ingest pipeline.
-8. The result can be used by the current timeline and FFmpeg render path.
-9. Focused/full repository tests pass on the owner workstation; live VoxCPM2/Vulkan acceptance is recorded separately.
+3. The provisioning script builds the pinned Vulkan runtime, verifies executable/model hashes and records license notices.
+4. An operator can provision once, disable network access and still generate.
+5. Worker owns inference process startup, readiness, bounded lifecycle and shutdown.
+6. Video Ware voice-direction presets work; later speaker-reference selection must be workspace-authorized and hash-verified.
+7. Same-Task replay, changed-payload conflict, crash recovery, lock collision and unknown-outcome paths are tested.
+8. The WAV becomes exactly one normal Upload, then exactly one Media record through the existing ingest pipeline.
+9. The result can be used by the current timeline and FFmpeg render path.
+10. Focused/full repository tests and live VoxCPM2/Vulkan acceptance are recorded on the owner workstation.
 
 ## References
 
@@ -87,3 +88,4 @@ Trade-offs: first installation must provision a compatible runtime and model unl
 - https://github.com/ggml-org/llama.cpp/blob/v1.2.0/tools/server/README.md
 - https://github.com/ggml-org/llama.cpp/blob/v1.2.0/docs/build.md
 - https://github.com/ggml-org/llama.cpp/blob/v1.2.0/LICENSE
+- https://huggingface.co/ggml-org/VoxCPM2-GGUF/tree/7ea3060
