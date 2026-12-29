@@ -237,7 +237,11 @@ export class LocalTtsEngineService {
           throw new LocalTtsEngineError(
             'The previous synthesis outcome is ' +
               existing.state +
-              '. Automatic regeneration is blocked; reconcile the local TTS journal before retrying.'
+              '. Automatic regeneration is blocked; reconcile the local TTS journal before retrying.',
+            undefined,
+            false,
+            undefined,
+            true
           );
         }
         return await this.replayCompleted(
@@ -341,12 +345,24 @@ export class LocalTtsEngineService {
         ).slice(0, 2000);
         record.updatedAt = new Date().toISOString();
         await this.writeJournal(journalPath, record);
-        if (error instanceof LocalTtsEngineError) throw error;
+        if (error instanceof LocalTtsEngineError) {
+          if (record.state === 'unknown' && !error.outcomeUnknown) {
+            throw new LocalTtsEngineError(
+              error.message,
+              error.statusCode,
+              error.retryable,
+              { cause: error },
+              true
+            );
+          }
+          throw error;
+        }
         throw new LocalTtsEngineError(
           'The local synthesis outcome is unknown. The Task journal was preserved and automatic regeneration is blocked.',
           undefined,
           false,
-          { cause: error }
+          { cause: error },
+          record.state === 'unknown'
         );
       }
     } finally {
@@ -506,7 +522,7 @@ export class LocalTtsEngineService {
       return value;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
-      throw new LocalTtsEngineError('The local TTS journal is unreadable or corrupt; automatic synthesis is blocked.', undefined, false, { cause: error });
+      throw new LocalTtsEngineError('The local TTS journal is unreadable or corrupt; automatic synthesis is blocked.', undefined, false, { cause: error }, true);
     }
   }
 
@@ -541,7 +557,7 @@ export class LocalTtsEngineService {
     const actualSha = createHash('sha256').update(audio).digest('hex').toUpperCase();
     const wav = inspectLocalTtsWav(audio);
     if (actualSha !== record.audioSha256 || !sameWavMetadata(wav, record.metadata)) {
-      throw new LocalTtsEngineError('The completed TTS artifact no longer matches its journal. Automatic regeneration is blocked.');
+      throw new LocalTtsEngineError('The completed TTS artifact no longer matches its journal. Automatic regeneration is blocked.', undefined, false, undefined, true);
     }
     return this.toResult(
       audio,
