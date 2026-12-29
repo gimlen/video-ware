@@ -198,6 +198,35 @@ describe('LocalTtsEngineService', () => {
     expect(result.referenceSha256).toBe(referenceSha256);
   });
 
+  it('sends a FLAC speaker reference with its detected audio MIME type', async () => {
+    const referenceBytes = Buffer.from([
+      0x66, 0x4c, 0x61, 0x43, 0x00, 0x00, 0x00, 0x00,
+    ]);
+    const referenceSha256 = createHash('sha256')
+      .update(referenceBytes)
+      .digest('hex')
+      .toUpperCase();
+
+    await engine.synthesize(
+      'task-tts-flac-reference',
+      { ...payload, referenceMediaId: 'media-flac-reference' },
+      {
+        mediaId: 'media-flac-reference',
+        fileName: 'speaker-reference.flac',
+        mimeType: 'audio/flac',
+        audio: referenceBytes,
+        sha256: referenceSha256,
+        durationSeconds: 8,
+      }
+    );
+
+    const form = mockFetch.mock.calls[0][1].body as FormData;
+    const speakerFile = form.get('speaker_ref') as File;
+    expect(speakerFile.name).toBe('speaker-reference.flac');
+    expect(speakerFile.type).toBe('audio/flac');
+    expect(Buffer.from(await speakerFile.arrayBuffer())).toEqual(referenceBytes);
+  });
+
   it('rejects a speaker reference whose bytes do not match its supplied SHA-256', async () => {
     await expect(
       engine.synthesize(
