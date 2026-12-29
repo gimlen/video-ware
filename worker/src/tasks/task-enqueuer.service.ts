@@ -6,6 +6,7 @@ import { QueueService } from '../queue/queue.service';
 import { IngestOrchestratorService } from './ingest-orchestrator.service';
 import { CleanupOrchestratorService } from './cleanup-orchestrator.service';
 import { IngestBackfillService } from './ingest-backfill.service';
+import { AudioGenerationOrchestratorService } from './audio-generation-orchestrator.service';
 import {
   TaskStatus,
   TaskType,
