@@ -73,9 +73,30 @@ try {
         throw "Expected branch feat/autoactor-local-tts; current branch is '$branch'. No tests were started."
     }
 
-    $origin = (& git remote get-url origin).Trim()
-    if ($LASTEXITCODE -ne 0 -or $origin -notmatch '(^|[:/])gimlen/video-ware(\.git)?$') {
-        throw "The origin remote does not identify gimlen/video-ware: '$origin'. No tests were started."
+    $remoteNames = @(& git remote)
+    if ($LASTEXITCODE -ne 0) {
+        throw 'Cannot enumerate configured Git remotes.'
+    }
+    $canonicalRemoteName = $null
+    $canonicalRemoteUrl = $null
+    foreach ($remoteName in $remoteNames) {
+        $remoteUrls = @(& git remote get-url --all $remoteName 2>$null)
+        if ($LASTEXITCODE -eq 0) {
+            foreach ($remoteUrl in $remoteUrls) {
+                $candidateUrl = ([string]$remoteUrl).Trim()
+                if ($candidateUrl -match '(^|[:/])gimlen/video-ware(\.git)?$') {
+                    $canonicalRemoteName = [string]$remoteName
+                    $canonicalRemoteUrl = $candidateUrl
+                    break
+                }
+            }
+        }
+        if ($null -ne $canonicalRemoteName) {
+            break
+        }
+    }
+    if ($null -eq $canonicalRemoteName) {
+        throw "No configured Git remote identifies gimlen/video-ware. Checked remotes: $($remoteNames -join ', '). No tests were started."
     }
 
     $head = (& git rev-parse HEAD).Trim()
@@ -84,7 +105,7 @@ try {
     }
 
     Write-ReportLine "Repository: $repoRoot"
-    Write-ReportLine "Origin: $origin"
+    Write-ReportLine "Canonical remote: $canonicalRemoteName ($canonicalRemoteUrl)"
     Write-ReportLine "Branch: $branch"
     Write-ReportLine "HEAD: $head"
     $dirty = @(& git status --short 2>&1)
