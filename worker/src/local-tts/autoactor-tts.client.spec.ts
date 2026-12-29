@@ -48,6 +48,11 @@ function responseHeaders(audio: Buffer, overrides: Record<string, string> = {}) 
   };
 }
 
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 describe('inspectPcm16Mono48kWav', () => {
   it('accepts PCM16 mono 48 kHz WAV and derives duration from the data chunk', () => {
     expect(inspectPcm16Mono48kWav(pcm16Mono48kWav())).toEqual({
@@ -96,9 +101,6 @@ describe('AutoActorTtsClient', () => {
     config.get.mockClear();
   });
 
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
 
   it('accepts only a WAV whose response contract, request ID, metadata and SHA match', async () => {
     const audio = pcm16Mono48kWav();
