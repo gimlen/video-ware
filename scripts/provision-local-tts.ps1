@@ -94,7 +94,11 @@ function Ensure-PinnedSource {
         if ($LASTEXITCODE -ne 0 -or ([string]$commit).Trim() -ne $script:EngineCommit) {
             throw "Existing engine source at '$sourcePath' is not the pinned commit $script:EngineCommit. It was left untouched."
         }
-        Write-Host "Using existing pinned source: $sourcePath"
+        $status = @(& $GitExe -C $sourcePath status --porcelain 2>&1)
+        if ($LASTEXITCODE -ne 0 -or $status.Count -gt 0) {
+            throw "Pinned llama.cpp source at '$sourcePath' contains local modifications or untracked files. It was left untouched."
+        }
+        Write-Host "Using existing clean pinned source: $sourcePath"
         return $sourcePath
     }
     $stagingPath = Join-Path $SourceRoot '.llama.cpp-clone-staging'
@@ -197,8 +201,9 @@ function Ensure-Runtime {
             throw "Existing build directory '$buildPath' has no CMakeCache.txt. It was preserved; inspect it before retrying."
         }
         $cacheText = Get-Content -LiteralPath $cache -Raw
-        $expectedSourceEntry = 'CMAKE_HOME_DIRECTORY:INTERNAL=' + [regex]::Escape($SourcePath)
-        if ($cacheText -notmatch 'GGML_VULKAN:BOOL=ON' -or $cacheText -notmatch $expectedSourceEntry) {
+        $normalizedSourcePath = $SourcePath.Replace('\', '/')
+        $expectedSourceEntry = 'CMAKE_HOME_DIRECTORY:INTERNAL=' + [regex]::Escape($normalizedSourcePath)
+        if ($cacheText -notmatch 'GGML_VULKAN:BOOL=ON' -or $cacheText -notmatch $expectedSourceEntry -or $cacheText -notmatch 'CMAKE_GENERATOR:INTERNAL=Visual Studio 17 2022') {
             throw "Existing build directory '$buildPath' does not match the pinned source/Vulkan configuration. It was not modified."
         }
     }
@@ -292,12 +297,12 @@ try {
         'Do not rename, replace, quantize or mix these paired assets without updating the pinned manifest and validating the new package.'
     ) -join [Environment]::NewLine
     if (Test-Path -LiteralPath $noticesPath) {
-        $existingNotices = Get-Content -LiteralPath $noticesPath -Raw
+        $existingNotices = [IO.File]::ReadAllText($noticesPath)
         if ($existingNotices -ne $notices) {
             throw "Existing model notices at '$noticesPath' differ from the pinned package. They were not overwritten."
         }
     } else {
-        Set-Content -LiteralPath $noticesPath -Value $notices -Encoding UTF8
+        [IO.File]::WriteAllText($noticesPath, $notices, [System.Text.UTF8Encoding]::new($false))
     }
 
     Write-Host ''
