@@ -181,6 +181,8 @@ describe('AudioGenerationOrchestratorService', () => {
       WorkspaceRef: 'workspace-1',
       UserRef: 'user-2',
       status: UploadStatus.READY,
+      size: referenceBytes.length,
+      bytesUploaded: referenceBytes.length,
       storageBackend: StorageBackendType.LOCAL,
       externalPath: 'uploads/workspace-1/upload-reference-1/original.mp3',
     };
@@ -257,6 +259,39 @@ describe('AudioGenerationOrchestratorService', () => {
 
     expect(uploadMutator.create).not.toHaveBeenCalled();
     expect(localEngine.synthesize).not.toHaveBeenCalled();
+  });
+
+  it('rejects speaker reference bytes that do not match the finalized Upload size', async () => {
+    const referenceBytes = Buffer.from([0x49, 0x44, 0x33, 0x04, 0, 0, 0, 0]);
+    const referencePath = path.join(referenceDir, 'speaker-reference.mp3');
+    await writeFile(referencePath, referenceBytes);
+    mediaMutator.getById.mockResolvedValue({
+      id: 'media-reference-1',
+      WorkspaceRef: 'workspace-1',
+      mediaType: MediaType.AUDIO,
+      duration: 8,
+      expand: {
+        UploadRef: {
+          id: 'upload-reference-1',
+          WorkspaceRef: 'workspace-1',
+          status: UploadStatus.READY,
+          size: referenceBytes.length + 1,
+          bytesUploaded: referenceBytes.length + 1,
+          storageBackend: StorageBackendType.LOCAL,
+          externalPath: 'uploads/workspace-1/upload-reference-1/original.mp3',
+        },
+      },
+    });
+    storage.resolveFilePath.mockResolvedValue(referencePath);
+
+    await expect(service.generate(
+      'task-tts-1',
+      'workspace-1',
+      'user-1',
+      { ...payload, referenceMediaId: 'media-reference-1' }
+    )).rejects.toThrow('do not match the finalized Upload size');
+    expect(localEngine.synthesize).not.toHaveBeenCalled();
+    expect(uploadMutator.create).not.toHaveBeenCalled();
   });
 
   it('rejects non-audio Media and speaker references longer than 30 seconds', async () => {
