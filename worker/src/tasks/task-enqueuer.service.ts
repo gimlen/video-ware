@@ -6,7 +6,6 @@ import { QueueService } from '../queue/queue.service';
 import { IngestOrchestratorService } from './ingest-orchestrator.service';
 import { CleanupOrchestratorService } from './cleanup-orchestrator.service';
 import { IngestBackfillService } from './ingest-backfill.service';
-import { AudioGenerationOrchestratorService } from './audio-generation-orchestrator.service';
 import {
   TaskStatus,
   TaskType,
@@ -26,8 +25,7 @@ export class TaskEnqueuerService implements OnApplicationBootstrap {
     private readonly queueService: QueueService,
     private readonly ingestOrchestrator: IngestOrchestratorService,
     private readonly cleanupOrchestrator: CleanupOrchestratorService,
-    private readonly ingestBackfill: IngestBackfillService,
-    private readonly audioGenerationOrchestrator: AudioGenerationOrchestratorService
+    private readonly ingestBackfill: IngestBackfillService
   ) {}
 
   onApplicationBootstrap() {
@@ -121,14 +119,6 @@ export class TaskEnqueuerService implements OnApplicationBootstrap {
     // its own status transitions, so skip the generic enqueue/claim path.
     if ((task.type as TaskType) === TaskType.FULL_INGEST) {
       await this.ingestOrchestrator.orchestrate(task);
-      return;
-    }
-
-    // generate_speech is an in-process local-runtime operation rather than a
-    // BullMQ flow. It owns task status and writes its WAV as a normal Upload,
-    // allowing the existing full_ingest hook to create Audio Media.
-    if ((task.type as TaskType) === TaskType.GENERATE_SPEECH) {
-      await this.audioGenerationOrchestrator.orchestrate(task);
       return;
     }
 
