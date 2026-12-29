@@ -36,7 +36,7 @@ Do not use an agent to improvise a known command sequence. Do not force a brittl
 Research before introducing a capability, protocol, data model, dependency, major refactor, or material security/reliability change, and before entering an unfamiliar subsystem.
 
 1. Inspect the project profile, current implementation, schemas, callers/callees, tests, dependencies, configuration, ADRs, and existing research.
-2. Check the existing implementation-reference catalog before repeating research.
+2. Check prior ADRs, research notes, dependency documentation, and relevant implementations already recorded in the repository. Do not assume a separate reference catalog exists; add a topic note only when the findings are likely to be reused.
 3. Compare credible maintained candidates and the current/do-nothing baseline against project needs. Prefer primary repositories, official docs, standards, and source/tests for critical behavior.
 4. Verify license, maintenance, security, compatibility, dependency cost, operational burden, and data handling. Distinguish facts from estimates and unknowns.
 5. Recommend adopt, adapt, extend, or build, and state why alternatives were rejected.
