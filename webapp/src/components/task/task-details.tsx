@@ -222,12 +222,16 @@ export function TaskDetails({
               <InfoRow
                 label="Progress"
                 value={
-                  <div className="space-y-2">
-                    <Progress value={task.progress} className="h-2" />
-                    <span className="text-sm text-muted-foreground">
-                      {task.progress}%
-                    </span>
-                  </div>
+                  task.type === TaskType.GENERATE_SPEECH ? (
+                    'VoxCPM2 synthesis is running; the current API does not report a percentage.'
+                  ) : (
+                    <div className="space-y-2">
+                      <Progress value={task.progress} className="h-2" />
+                      <span className="text-sm text-muted-foreground">
+                        {task.progress}%
+                      </span>
+                    </div>
+                  )
                 }
               />
             )}
