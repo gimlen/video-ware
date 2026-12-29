@@ -26,7 +26,8 @@ export class TaskEnqueuerService implements OnApplicationBootstrap {
     private readonly queueService: QueueService,
     private readonly ingestOrchestrator: IngestOrchestratorService,
     private readonly cleanupOrchestrator: CleanupOrchestratorService,
-    private readonly ingestBackfill: IngestBackfillService
+    private readonly ingestBackfill: IngestBackfillService,
+    private readonly audioGenerationOrchestrator: AudioGenerationOrchestratorService
   ) {}
 
   onApplicationBootstrap() {
