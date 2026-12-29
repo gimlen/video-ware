@@ -94,12 +94,15 @@ export async function GET(req: Request) {
   }
 
   const healthUrl = new URL(config.baseUrl);
-  healthUrl.pathname = `${healthUrl.pathname.replace(/\\/+$/, '')}/api/tts/health`;
+  const basePath = healthUrl.pathname.endsWith('/')
+    ? healthUrl.pathname.slice(0, -1)
+    : healthUrl.pathname;
+  healthUrl.pathname = `${basePath}/api/tts/health`;
   healthUrl.search = '';
   healthUrl.hash = '';
 
   const catalogUrl = new URL(config.baseUrl);
-  catalogUrl.pathname = `${catalogUrl.pathname.replace(/\\/+$/, '')}/api/tts/catalog`;
+  catalogUrl.pathname = `${basePath}/api/tts/catalog`;
   catalogUrl.search = '';
   catalogUrl.hash = '';
 
