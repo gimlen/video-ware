@@ -198,6 +198,34 @@ describe('LocalTtsEngineService', () => {
     expect(result.referenceSha256).toBe(referenceSha256);
   });
 
+  it('binds a Task ID to the exact speaker reference bytes and rejects changed reference audio', async () => {
+    const firstBytes = Buffer.from([0x49, 0x44, 0x33, 0x04, 0, 0, 0, 0]);
+    const secondBytes = Buffer.from([0x49, 0x44, 0x33, 0x05, 0, 0, 0, 0]);
+    const makeReference = (audio: Buffer) => ({
+      mediaId: 'media-reference-1',
+      fileName: 'speaker-reference.mp3',
+      mimeType: 'audio/mpeg' as const,
+      audio,
+      sha256: createHash('sha256').update(audio).digest('hex').toUpperCase(),
+      durationSeconds: 8,
+    });
+
+    await engine.synthesize(
+      'task-tts-reference-fingerprint',
+      { ...payload, referenceMediaId: 'media-reference-1' },
+      makeReference(firstBytes)
+    );
+
+    await expect(
+      engine.synthesize(
+        'task-tts-reference-fingerprint',
+        { ...payload, referenceMediaId: 'media-reference-1' },
+        makeReference(secondBytes)
+      )
+    ).rejects.toThrow('already bound to different synthesis inputs');
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+  });
+
   it('sends a FLAC speaker reference with its detected audio MIME type', async () => {
     const referenceBytes = Buffer.from([
       0x66, 0x4c, 0x61, 0x43, 0x00, 0x00, 0x00, 0x00,
