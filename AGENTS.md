@@ -5,7 +5,7 @@
 - The canonical development repository is `gimlen/video-ware`. The upstream `make-ware/video-ware` is reference-only; do not modify it. Do not use personal forks as a working base unless the owner explicitly directs it.
 - The active standalone local-TTS development branch is `feat/autoactor-local-tts`. Keep `main` unchanged. PR #1 remains a draft review surface; do not merge it, change the default branch, deploy, or close the branch without explicit owner authorization.
 - Never force-push, reset, clean, rewrite shared history, or overwrite owner data. Preserve existing local/runtime data and unknown artifacts.
-- Keep secrets out of source, logs, browser bundles, fixtures, PR text, and generated artifacts. Never expose the AutoActor bearer token to the webapp client.
+- Keep secrets out of source, logs, browser bundles, fixtures, PR text, and generated artifacts. Never expose local runtime paths, model metadata or user reference bytes to unauthorized clients.
 - Prefer local/free execution. Do not silently add paid/cloud dependencies or send project media to third-party services.
 
 ## Required reconnaissance
@@ -16,7 +16,7 @@ Label material findings as **VERIFIED**, **INFERRED**, **UNKNOWN**, or **DECISIO
 
 Portable procedures live under `.agents/skills/`. Load a relevant `SKILL.md` explicitly when needed; do not assume the current client automatically discovers or executes repository skills. Use `docs/engineering/AGENT_EVALUATION.md` for the project's manual agent-behavior regression scenarios.
 
-A GitHub connection does not imply access to the owner's local shell, browser session, PocketBase, Redis, storage, GPU, or AutoActor runtime. Separate repository/CI evidence from owner-workstation execution and live acceptance.
+A GitHub connection does not imply access to the owner's local shell, browser session, PocketBase, Redis, storage, GPU, or local TTS runtime. Separate repository/CI evidence from owner-workstation execution and live acceptance.
 
 ## Architecture boundaries
 
@@ -26,7 +26,8 @@ A GitHub connection does not imply access to the owner's local shell, browser se
 - The NestJS Worker owns TTS runtime discovery, child-process lifecycle, loopback-only engine access, readiness checks, timeout/termination, request journal, idempotency and locking. The browser must never call the engine directly.
 - Pin the llama.cpp engine revision and its model compatibility metadata. Preserve third-party license notices. Model weights and runtime binaries belong in Video Ware's configured data/runtime directories, not Git history.
 - Use the stable Video Ware Task ID as the local synthesis idempotency key on every retry. Never launch another synthesis merely because an earlier caller timed out or the worker restarted; reconcile the durable journal first.
-- Only one synthesis may use a runtime/model instance at a time unless the selected engine configuration explicitly supports and tests bounded concurrency.
+- Only one Worker process may own a given `LOCAL_TTS_DATA_DIR`; `journal/.runtime.lock` is held for the managed child-process lifetime. A separate `journal/.synthesis.lock` serializes inference requests.
+- Both locks are exclusive-create files, not OS advisory locks. Process crashes leave stale files; never remove them automatically. Inspect ownership and confirm no matching Worker/runtime remains before manual recovery.
 - Generated narration is ordinary audio Media. The current feature does not insert clips onto the timeline automatically, provide word-level alignment, or generate captions.
 
 ## Change and review discipline
@@ -50,7 +51,7 @@ yarn typecheck
 yarn test
 ```
 
-The root `yarn precommit` is a broad, potentially mutating workflow; inspect its script before running it. Run the smallest relevant checks first. AutoActor live synthesis, browser interaction, PocketBase ingest, timeline preview, and FFmpeg export require the configured owner workstation/runtime and must be reported separately from repository tests.
+The root `yarn precommit` is a broad, potentially mutating workflow; inspect its script before running it. Run the smallest relevant checks first. Local llama.cpp provisioning, live VoxCPM2 synthesis, browser interaction, PocketBase ingest, timeline preview and FFmpeg export require the configured owner workstation/runtime and must be reported separately from repository tests.
 
 ## Task lifecycle and reporting
 
