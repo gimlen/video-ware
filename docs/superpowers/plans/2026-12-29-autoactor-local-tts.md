@@ -34,7 +34,7 @@ AutoActor exposes the versioned `autoactor.tts.v1` HTTP contract backed by its V
 | 2. Video Ware HTTP client | **IMPLEMENTED** — bounded streaming, WAV inspection, contract/ID/profile/hash/metadata checks, retry classification | **TESTS AUTHORED — NOT RUN** |
 | 3. Task contract and speech queue | **IMPLEMENTED** — GenerateSpeech schema/mutator, SPEECH queue registration/metrics/board, stable task ID, standard worker lifecycle | **TESTS AUTHORED — NOT RUN** |
 | 4. Worker orchestration and Upload | **IMPLEMENTED** — task identity checks, owner-scoped Upload reuse, deterministic storage path, WAV provenance, status preservation on retry | **TESTS AUTHORED — NOT RUN**. PocketBase hook/full-ingest live behavior not verified |
-| 5. Voice UI | **IMPLEMENTED** — authenticated voice proxy, approved profile selector, text/seed/instruction input, busy-state handling, task submission, realtime task status/stage/failure, Task Details link and generated Media link after ingest | Unit tests authored for task type filtering and narration Upload ID extraction; component/realtime E2E coverage still pending |
+| 5. Voice UI | **IMPLEMENTED** — authenticated voice proxy, approved profile selector, text/seed/instruction input, busy-state handling, task submission, realtime task status/stage/failure, Task Details link and generated Media link after ingest | Unit tests plus Testing Library component tests for catalogue/busy/submit/status transitions and Task Details Media-event navigation are **AUTHORED — NOT RUN**; browser E2E remains open (no Playwright setup in this repo branch) |
 | 6. Documentation and engineering rules | **IMPLEMENTED** — operations guide, ADR, adapted playbook, agent rules, project profile, manual evaluation fixtures, checkpoint/verification templates and five on-demand skills | Source paths checked through GitHub; instruction regression cases are not evaluated |
 | 7. Verification / owner acceptance | **NOT COMPLETE** | AutoActor Actions fails before runner assignment; Video Ware Actions currently shows no runs; owner workstation acceptance not run |
 
@@ -155,9 +155,9 @@ AutoActor exposes the versioned `autoactor.tts.v1` HTTP contract backed by its V
 - The workspace Tasks type filter now includes `Generate Voice-over`.
 
 **Remaining**
-- Add component/browser E2E coverage for catalogue loading, busy/unavailable states, task submission, realtime status updates and resulting Media navigation. The current unit tests cover task-type filtering and Upload ID extraction only.
+- Component coverage is authored in `webapp/src/components/media/generate-voiceover-dialog.test.tsx` and `webapp/src/components/task/task-details-generated-audio.test.tsx`. It covers catalogue auth/header handling, task payload submission, busy-state blocking, queued/running/success/failed/canceled messaging, the Task Details link, workspace/UploadRef filtering for Media events, and subscription cleanup.
 
-**Verification gate — OPEN:** run the webapp unit tests, typecheck/lint/format checks, then add a browser-level test using the existing Playwright setup. Do not add a parallel task-status store or polling layer.
+**Verification gate — OPEN:** run the webapp unit tests, typecheck/lint/format checks. The current Video Ware branch has no Playwright configuration, script, or E2E project; do not introduce a second browser-test harness solely for this feature. Browser-level E2E and live-stack acceptance remain separate open gates. Do not add a parallel task-status store or polling layer.
 
 ## 6. Documentation and engineering rules — IMPLEMENTED
 
