@@ -129,11 +129,20 @@ export class AudioGenerationOrchestratorService {
     );
     await this.storageService.upload(storagePath, synthesis.audio);
 
+    // Replaying the same Task after the ingest pipeline has advanced this
+    // Upload must not move it backwards to UPLOADED. Preserve an existing
+    // post-finalization state; only unfinished/failed records transition in.
+    const finalUploadStatus =
+      upload.status === UploadStatus.PROCESSING ||
+      upload.status === UploadStatus.READY
+        ? upload.status
+        : UploadStatus.UPLOADED;
+
     const finalizedUpload: Upload =
       await this.pocketbaseService.uploadMutator.update(upload.id, {
         name: fileName,
         size: synthesis.audio.length,
-        status: UploadStatus.UPLOADED,
+        status: finalUploadStatus,
         storageBackend: storageType,
         externalPath: storagePath,
         bytesUploaded: synthesis.audio.length,
