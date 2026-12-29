@@ -50,7 +50,7 @@ Add local voiceover generation as a native Video Ware feature. The user interact
 2. Validate text length, preset ID, instruction, seed and VoxCPM2 parameters.
 3. Resolve provisioned runtime/model readiness, including manifest and SHA-256 checks.
 4. Fingerprint normalized text, voice preset, instruction, seed, generation parameters, engine commit and model revision.
-5. Acquire the per-data-root exclusive-create lock file.
+5. Require a single Worker owner of the data root via `journal/.runtime.lock`, then acquire the per-synthesis exclusive-create lock `journal/.synthesis.lock`.
 6. Inspect the durable journal: completed + matching fingerprint + verified artifact replays; changed inputs conflict; running/unknown/failed/corrupt/orphaned states fail closed; otherwise persist `running` before inference.
 7. Run synthesis in the worker-owned engine process with bounded timeout and output size.
 8. Validate RIFF/WAVE structure, channels, sample rate, bit depth, duration and size. Current adapter expectation is PCM16 mono 48 kHz and must be confirmed against real VoxCPM2 output.
