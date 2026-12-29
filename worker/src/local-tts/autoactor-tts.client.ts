@@ -49,7 +49,8 @@ export class AutoActorTtsClientError extends Error {
   constructor(
     message: string,
     readonly statusCode?: number,
-    options?: ErrorOptions
+    options?: ErrorOptions,
+    readonly retryable = false
   ) {
     super(message, options);
     this.name = 'AutoActorTtsClientError';
@@ -305,15 +306,20 @@ export class AutoActorTtsClient {
       throw new AutoActorTtsClientError(
         `AutoActor request failed or timed out. The request outcome may be unknown; retry only with the same task ID. Details: ${error instanceof Error ? error.message : String(error)}`,
         undefined,
-        { cause: error }
+        { cause: error },
+        true
       );
     }
 
     if (!response.ok) {
       const body = (await response.text()).slice(0, 2_000);
+      const retryable =
+        response.headers.get('x-autoactor-retryable')?.toLowerCase() === 'true';
       throw new AutoActorTtsClientError(
         `AutoActor returned HTTP ${response.status}: ${body}`,
-        response.status
+        response.status,
+        undefined,
+        retryable
       );
     }
     return response;
