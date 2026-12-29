@@ -1,10 +1,23 @@
 import { Injectable, Logger, OnApplicationShutdown } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { spawn, type ChildProcess } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { createReadStream } from 'node:fs';
 import * as fs from 'node:fs/promises';
+import { spawn, type ChildProcess } from 'node:child_process';
 import * as path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { LocalTtsEngineError } from './local-tts.errors';
+
+interface LocalTtsRuntimeManifest {
+  schemaVersion: 1;
+  engine: 'llama.cpp';
+  version: 'v1.2.0';
+  commit: string;
+  backend: 'Vulkan';
+  executable: string;
+  executableSha256: string;
+  builtAtUtc: string;
+}
 
 @Injectable()
 export class LocalTtsRuntimeService implements OnApplicationShutdown {
@@ -13,6 +26,7 @@ export class LocalTtsRuntimeService implements OnApplicationShutdown {
   private startPromise?: Promise<URL>;
   private processError?: string;
   private logTail = '';
+  private runtimeBackend = 'unknown';
 
   constructor(private readonly configService: ConfigService) {}
 
@@ -25,15 +39,19 @@ export class LocalTtsRuntimeService implements OnApplicationShutdown {
   }
 
   private get modelPath(): string {
-    return path.resolve(this.configService.get<string>('localTts.modelPath', path.join(this.dataDir, 'models', 'VoxCPM2.gguf')));
+    return path.resolve(this.configService.get<string>('localTts.modelPath', path.join(this.dataDir, 'models', 'VoxCPM2-BF16.gguf')));
   }
 
   private get mmprojPath(): string {
-    return path.resolve(this.configService.get<string>('localTts.mmprojPath', path.join(this.dataDir, 'models', 'mmproj-VoxCPM2.gguf')));
+    return path.resolve(this.configService.get<string>('localTts.mmprojPath', path.join(this.dataDir, 'models', 'mmproj-VoxCPM2-BF16.gguf')));
   }
 
   private get baseUrl(): URL {
     return new URL('http://127.0.0.1:' + this.configService.get<number>('localTts.port', 38881));
+  }
+
+  get backend(): string {
+    return this.runtimeBackend;
   }
 
   async ensureReady(): Promise<URL> {
@@ -52,9 +70,7 @@ export class LocalTtsRuntimeService implements OnApplicationShutdown {
       await this.waitForReady(this.child);
       return this.baseUrl;
     }
-    await this.assertFile(this.executablePath, 'llama-server executable');
-    await this.assertFile(this.modelPath, 'VoxCPM2 model');
-    await this.assertFile(this.mmprojPath, 'VoxCPM2 mmproj');
+    await this.verifyProvisionedAssets();
     const logDir = path.join(this.dataDir, 'logs');
     await fs.mkdir(logDir, { recursive: true });
     const logPath = path.join(logDir, 'llama-server.log');
@@ -93,7 +109,7 @@ export class LocalTtsRuntimeService implements OnApplicationShutdown {
     });
     try {
       await this.waitForReady(child);
-      this.logger.log('Local VoxCPM2 runtime is ready on loopback.');
+      this.logger.log('Local VoxCPM2 runtime is ready on loopback using ' + this.runtimeBackend + '.');
       return this.baseUrl;
     } catch (error) {
       await this.stopChild(child);
@@ -102,13 +118,65 @@ export class LocalTtsRuntimeService implements OnApplicationShutdown {
     }
   }
 
+  private async verifyProvisionedAssets(): Promise<void> {
+    await this.assertFile(this.executablePath, 'llama-server executable');
+    await this.assertFile(this.modelPath, 'VoxCPM2 BF16 model');
+    await this.assertFile(this.mmprojPath, 'VoxCPM2 BF16 mmproj');
+    const manifestPath = path.join(path.dirname(this.executablePath), 'runtime.manifest.json');
+    let manifest: LocalTtsRuntimeManifest;
+    try {
+      manifest = JSON.parse(await fs.readFile(manifestPath, 'utf8')) as LocalTtsRuntimeManifest;
+    } catch (error) {
+      throw new LocalTtsEngineError('The local TTS runtime manifest is missing or unreadable at ' + manifestPath + '. Run scripts/provision-local-tts.ps1. Details: ' + (error instanceof Error ? error.message : String(error)));
+    }
+    const expectedCommit = this.configService.get<string>('localTts.engineCommit', '7b923e60af99239b876f33c192b736623ab573cf');
+    const expectedVersion = this.configService.get<string>('localTts.engineVersion', 'v1.2.0');
+    const expectedBackend = this.configService.get<string>('localTts.requiredBackend', 'Vulkan');
+    if (
+      manifest.schemaVersion !== 1 ||
+      manifest.engine !== 'llama.cpp' ||
+      manifest.version !== expectedVersion ||
+      manifest.commit !== expectedCommit ||
+      manifest.backend !== expectedBackend ||
+      manifest.executable !== path.basename(this.executablePath) ||
+      !/^[0-9a-f]{64}$/i.test(manifest.executableSha256)
+    ) {
+      throw new LocalTtsEngineError('The provisioned llama-server manifest does not match the pinned Video Ware engine (v1.2.0, Vulkan, ' + expectedCommit + '). Re-run the provisioning script only after inspecting the existing runtime directory.');
+    }
+    const [executableSha256, modelSha256, mmprojSha256] = await Promise.all([
+      this.sha256(this.executablePath),
+      this.sha256(this.modelPath),
+      this.sha256(this.mmprojPath),
+    ]);
+    if (executableSha256 !== manifest.executableSha256.toLowerCase()) {
+      throw new LocalTtsEngineError('The llama-server executable SHA-256 does not match runtime.manifest.json. The runtime may be incomplete or modified.');
+    }
+    const expectedModelSha256 = this.configService.get<string>('localTts.modelSha256');
+    const expectedMmprojSha256 = this.configService.get<string>('localTts.mmprojSha256');
+    if (!expectedModelSha256 || modelSha256 !== expectedModelSha256.toLowerCase()) {
+      throw new LocalTtsEngineError('The VoxCPM2 model SHA-256 does not match the pinned ggml-org/VoxCPM2-GGUF@7ea3060 asset.');
+    }
+    if (!expectedMmprojSha256 || mmprojSha256 !== expectedMmprojSha256.toLowerCase()) {
+      throw new LocalTtsEngineError('The VoxCPM2 mmproj SHA-256 does not match the pinned ggml-org/VoxCPM2-GGUF@7ea3060 asset.');
+    }
+    this.runtimeBackend = manifest.backend;
+  }
+
+  private async sha256(filePath: string): Promise<string> {
+    const hash = createHash('sha256');
+    for await (const chunk of createReadStream(filePath)) {
+      hash.update(chunk as Buffer);
+    }
+    return hash.digest('hex');
+  }
+
   private async assertFile(filePath: string, label: string): Promise<void> {
     try {
       const stat = await fs.stat(filePath);
       if (!stat.isFile() || stat.size <= 0) throw new Error('not a non-empty file');
     } catch (error) {
       throw new LocalTtsEngineError(
-        'The local TTS ' + label + ' is missing or invalid at ' + filePath + '. Provision the runtime and model in the Video Ware data directory. Details: ' + (error instanceof Error ? error.message : String(error))
+        'The local TTS ' + label + ' is missing or invalid at ' + filePath + '. Run scripts/provision-local-tts.ps1 to prepare the pinned runtime and model. Details: ' + (error instanceof Error ? error.message : String(error))
       );
     }
   }
