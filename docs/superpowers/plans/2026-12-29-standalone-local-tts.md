@@ -41,7 +41,7 @@ Generate local narration as normal editable audio media using a TTS engine fully
 
 - llama.cpp `v1.2.0`, commit `7b923e60af99239b876f33c192b736623ab573cf`, MIT.
 - Build target `llama-server`, Windows x64 Vulkan.
-- `ggml-org/VoxCPM2-GGUF@7ea3060`, Apache-2.0 per upstream repository metadata.
+- `ggml-org/VoxCPM2-GGUF@7ea3060b0878d56dc14325b24daadd18de7a943c`, Apache-2.0 per upstream repository metadata.
 - `VoxCPM2-BF16.gguf`, SHA-256 `64443012f0818a4397af4834d0203414103f97b2f8d3508f34a77f750d796eb8`.
 - `mmproj-VoxCPM2-BF16.gguf`, SHA-256 `2d0be367461d11e12a8544487491936a8f1d61d70d5313bb25dd50a4693be2ee`.
 
