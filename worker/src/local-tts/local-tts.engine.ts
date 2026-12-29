@@ -308,7 +308,7 @@ export class LocalTtsEngineService {
       modelRevision,
       runtime: 'llama-server',
       runtimeRevision: this.engineCommit,
-      backend: this.configService.get<string>('localTts.backend', 'unknown'),
+      backend: this.runtime.backend,
     };
   }
 }
