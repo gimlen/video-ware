@@ -84,7 +84,8 @@ Initial provisioning needs network access to obtain the pinned source/model asse
     MODEL-NOTICES.txt
   journal/
     <task-id>.json
-    .synthesis.lock
+    .runtime.lock              # held by the one Worker process owning this root
+    .synthesis.lock            # held during one synthesis
   artifacts/
     <task-id>.wav
   logs/
@@ -130,12 +131,16 @@ The `llama-server` process binds to `127.0.0.1` and is launched by the worker wi
 - A matching `completed` record replays its artifact only if the stored bytes still match the journal SHA-256 and metadata.
 - Reusing a Task ID with changed inputs is a permanent conflict.
 - `running`, `unknown`, `failed`, corrupt-journal, missing-artifact or orphaned-artifact states never trigger automatic regeneration.
-- The lock is an exclusive-create file (`open(..., 'wx')`) in the local data directory. It coordinates worker processes sharing that directory. It is not an OS advisory lock that is automatically released after process crash.
-- A competing task receives an explicitly retryable `503`; a stale lock also fails closed. Inspect its PID/timestamp and verify no matching synthesis worker is active before removing the stale file manually.
+- Exactly one Worker process may own a given `LOCAL_TTS_DATA_DIR`. Its runtime manager holds `journal/.runtime.lock` for the lifetime of the child process, preventing a second Worker from trying to bind another `llama-server` to the same port. A second Worker fails closed with a non-retryable ownership error.
+- A separate `journal/.synthesis.lock` serializes individual inference requests. A competing synthesis receives an explicitly retryable `503`.
+- Both locks use exclusive file creation (`open(..., 'wx')`); they are not kernel advisory locks and are not automatically released after a process crash. Inspect PID/token/timestamp and verify no matching Worker or `llama-server` remains before removing a stale lock manually.
+- The runtime lock is released only after the managed child process has exited. If it does not exit after graceful/forced termination, the lock remains in place to prevent a second process from taking the port.
 - If the worker loses contact after submitting a request, the outcome is recorded as `unknown`. BullMQ must not launch another synthesis automatically. Reconciliation must inspect the journal and artifact before the task is deliberately resumed.
 - The lock and journal must live on a local filesystem. Do not assume safe lock semantics on arbitrary network filesystems.
 
-Lock path: `journal/.synthesis.lock`.
+Runtime ownership lock: `journal/.runtime.lock` (one Worker per data root).
+
+Synthesis lock: `journal/.synthesis.lock` (one active generation).
 
 Journal path: `journal/<task-id>.json`.
 
