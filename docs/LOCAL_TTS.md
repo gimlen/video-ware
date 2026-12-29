@@ -118,7 +118,7 @@ The `llama-server` process binds to `127.0.0.1` and is launched by the worker wi
 3. BullMQ uses the Task ID as its job ID. The worker validates the Task, workspace and user identity.
 4. `LocalTtsEngineService` validates the voice preset and parameter ranges, fingerprints normalized inputs and acquires the exclusive local lock file.
 5. The journal is checked before inference. A matching completed request replays the WAV only after SHA-256 and WAV metadata checks.
-6. The worker starts or reuses its managed `llama-server` process, waits for `/health`, then submits the VoxCPM2 request.
+6. The worker starts or reuses its managed `llama-server` process, waits for `/health`, then checks `/props` reports the exact pinned model path before submitting narration. A healthy response from another process on the local port is not accepted.
 7. The result is checked as RIFF/WAVE PCM16 mono 48 kHz, bounded by the configured maximum, and saved with SHA-256 and provenance.
 8. The existing orchestrator writes the artifact through `StorageService` and finalizes an ordinary Upload.
 9. The existing Upload hook and `full_ingest` pipeline create/reuse the normal audio Media record. The existing timeline and FFmpeg render remain authoritative.
