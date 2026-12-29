@@ -77,7 +77,7 @@ Trade-offs: initial provisioning requires Git, CMake, Visual Studio 2022 C++ too
 3. The provisioning script builds the pinned Vulkan runtime, verifies executable/model hashes and records license notices.
 4. An operator can provision once, disable network access and still generate.
 5. Worker owns inference process startup, readiness, bounded lifecycle and shutdown.
-6. Video Ware voice-direction presets and existing workspace WAV/MP3 speaker references work; the worker rejects wrong-workspace, non-audio, unsupported or malformed references and binds reference Media ID/SHA-256 to the request journal.
+6. Video Ware voice-direction presets and existing workspace WAV/MP3/FLAC speaker references work; the worker rejects wrong-workspace, non-audio, unsupported or malformed references and binds reference Media ID/SHA-256 to the request journal.
 7. Same-Task replay, changed-payload conflict, crash recovery, lock collision and unknown-outcome paths are tested.
 8. The WAV becomes exactly one normal Upload, then exactly one Media record through the existing ingest pipeline.
 9. The result can be used by the current timeline and FFmpeg render path.
