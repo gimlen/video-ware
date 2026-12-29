@@ -112,6 +112,10 @@ export class LocalTtsEngineService {
       }
 
       const baseUrl = await this.runtime.ensureReady();
+      const backend = this.runtime.backend;
+      if (!backend || backend === 'unknown') {
+        throw new LocalTtsEngineError('The local TTS runtime did not report its verified inference backend.');
+      }
       const startedAt = Date.now();
       const record: JournalRecord = {
         version: 1,
