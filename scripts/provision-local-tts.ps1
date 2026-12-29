@@ -171,8 +171,8 @@ function Ensure-Runtime {
     param(
         [Parameter(Mandatory)][string]$DataRoot,
         [Parameter(Mandatory)][string]$SourcePath,
-        [Parameter(Mandatory)][string]$CMakeExe,
-        [Parameter(Mandatory)][string]$VulkanSdk
+        [string]$CMakeExe,
+        [string]$VulkanSdk
     )
     $runtimePath = Join-Path $DataRoot 'runtime'
     $manifestPath = Join-Path $runtimePath 'runtime.manifest.json'
@@ -273,26 +273,28 @@ try {
     $runtimePath = Join-Path $DataDir 'runtime'
     $runtimeAlreadyProvisioned = Test-Path -LiteralPath (Join-Path $runtimePath 'runtime.manifest.json') -PathType Leaf
 
-    $cmakeExe = Assert-RequiredCommand -Name 'cmake'
-    $cmakeVersionText = (& $cmakeExe --version 2>&1 | Select-Object -First 1)
-    if ($LASTEXITCODE -ne 0 -or [string]$cmakeVersionText -notmatch 'cmake version (\d+\.\d+\.\d+)') {
-        throw 'Could not determine the installed CMake version.'
-    }
-    $cmakeVersion = [version]$Matches[1]
-    if ($cmakeVersion -lt [version]'3.22.1') {
-        throw "CMake 3.22.1 or newer is required for the pinned llama.cpp Vulkan build; found $cmakeVersion."
-    }
-    $sdk = Assert-VulkanSdk
-    $vs = Assert-VisualStudio2022
-    Write-Host "Visual Studio toolchain: $vs"
-    Write-Host "Vulkan SDK: $sdk"
+    [string]$cmakeExe = $null
+    [string]$sdk = $null
+    [string]$sourcePath = Join-Path $DataDir 'source\llama.cpp'
 
     if ($runtimeAlreadyProvisioned) {
-        Write-Host 'Pinned llama-server runtime already exists; source checkout and Git are not required for this verification/provisioning pass.'
-        $sourcePath = Join-Path $DataDir 'source\llama.cpp'
+        Write-Host 'Pinned llama-server runtime already exists; build tools and source checkout are not required for this verification/provisioning pass.'
     }
     else {
         $gitExe = Assert-RequiredCommand -Name 'git'
+        $cmakeExe = Assert-RequiredCommand -Name 'cmake'
+        $cmakeVersionText = (& $cmakeExe --version 2>&1 | Select-Object -First 1)
+        if ($LASTEXITCODE -ne 0 -or [string]$cmakeVersionText -notmatch 'cmake version (\d+\.\d+\.\d+)') {
+            throw 'Could not determine the installed CMake version.'
+        }
+        $cmakeVersion = [version]$Matches[1]
+        if ($cmakeVersion -lt [version]'3.22.1') {
+            throw "CMake 3.22.1 or newer is required for the pinned llama.cpp Vulkan build; found $cmakeVersion."
+        }
+        $sdk = Assert-VulkanSdk
+        $vs = Assert-VisualStudio2022
+        Write-Host "Visual Studio toolchain: $vs"
+        Write-Host "Vulkan SDK: $sdk"
         $sourceRoot = Join-Path $DataDir 'source'
         $sourcePath = Ensure-PinnedSource -SourceRoot $sourceRoot -GitExe $gitExe
     }
