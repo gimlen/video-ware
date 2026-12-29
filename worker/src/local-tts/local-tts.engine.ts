@@ -23,10 +23,21 @@ interface JournalRecord {
   updatedAt: string;
   engineCommit: string;
   modelRevision: string;
+  referenceMediaId?: string;
+  referenceSha256?: string;
   backend?: string;
   error?: string;
   audioSha256?: string;
   metadata?: WavMetadata & { elapsedSeconds: number; rtf: number };
+}
+
+export interface LocalTtsSpeakerReference {
+  mediaId: string;
+  fileName: string;
+  mimeType: 'audio/wav' | 'audio/mpeg';
+  audio: Buffer;
+  sha256: string;
+  durationSeconds: number;
 }
 
 export interface LocalTtsSynthesisResult {
@@ -34,6 +45,8 @@ export interface LocalTtsSynthesisResult {
   audioSha256: string;
   taskId: string;
   voiceProfileId: string;
+  referenceMediaId?: string;
+  referenceSha256?: string;
   durationSeconds: number;
   sampleRateHz: number;
   channels: number;
@@ -62,12 +75,37 @@ export class LocalTtsEngineService {
     return LOCAL_TTS_VOICE_PRESETS.map(({ id, name, language }) => ({ id, name, language }));
   }
 
-  async synthesize(taskId: string, payload: GenerateSpeechPayload): Promise<LocalTtsSynthesisResult> {
+  async synthesize(taskId: string, payload: GenerateSpeechPayload, reference?: LocalTtsSpeakerReference): Promise<LocalTtsSynthesisResult> {
     if (!/^[A-Za-z0-9_-]{1,64}$/.test(taskId)) {
       throw new LocalTtsEngineError('Speech task ID is invalid.');
     }
     const preset = findLocalTtsVoicePreset(payload.voiceProfileId);
     if (!preset) throw new LocalTtsEngineError('The selected Video Ware voice preset does not exist.');
+    if (payload.referenceMediaId && !reference) {
+      throw new LocalTtsEngineError('The selected speaker reference could not be loaded from this workspace.');
+    }
+    if (reference && reference.mediaId !== payload.referenceMediaId) {
+      throw new LocalTtsEngineError('The loaded speaker reference does not match the narration Task payload.');
+    }
+    if (reference) {
+      if (
+        !/^[A-Za-z0-9_-]{1,64}$/.test(reference.mediaId) ||
+        !Buffer.isBuffer(reference.audio) ||
+        reference.audio.length === 0 ||
+        reference.audio.length > 32 * 1024 * 1024 ||
+        !(reference.durationSeconds > 0 && reference.durationSeconds <= 30) ||
+        !['audio/wav', 'audio/mpeg'].includes(reference.mimeType)
+      ) {
+        throw new LocalTtsEngineError('The speaker reference must be a WAV/MP3 audio clip no longer than 30 seconds and 32 MiB.');
+      }
+      const actualReferenceSha256 = createHash('sha256')
+        .update(reference.audio)
+        .digest('hex')
+        .toUpperCase();
+      if (actualReferenceSha256 !== reference.sha256.toUpperCase()) {
+        throw new LocalTtsEngineError('The speaker reference SHA-256 does not match the validated audio bytes.');
+      }
+    }
     const flowSteps = payload.generationParameters?.steps ?? payload.generationParameters?.timesteps;
     if (flowSteps !== undefined && (flowSteps < 2 || flowSteps > 32)) {
       throw new LocalTtsEngineError('VoxCPM2 flow_steps must be between 2 and 32.');
@@ -83,7 +121,14 @@ export class LocalTtsEngineService {
       const journalPath = path.join(journalDir, taskId + '.json');
       const artifactPath = path.join(artifactsDir, taskId + '.wav');
       const modelRevision = this.configService.get<string>('localTts.modelRevision', 'unverified-local-model');
-      const fingerprint = this.fingerprint(payload, preset.description, modelRevision);
+      const referenceSha256 = reference?.sha256.toUpperCase();
+      const fingerprint = this.fingerprint(
+        payload,
+        preset.description,
+        modelRevision,
+        reference?.mediaId,
+        referenceSha256
+      );
       const existing = await this.readJournal(journalPath);
       if (!existing) {
         // A WAV without its journal cannot prove which request produced it.
@@ -126,12 +171,23 @@ export class LocalTtsEngineService {
         updatedAt: new Date().toISOString(),
         engineCommit: this.engineCommit,
         modelRevision,
+        ...(reference
+          ? {
+              referenceMediaId: reference.mediaId,
+              referenceSha256,
+            }
+          : {}),
         backend,
       };
       await this.writeJournal(journalPath, record);
 
       try {
-        const audio = await this.requestSpeech(baseUrl, payload, preset.description);
+        const audio = await this.requestSpeech(
+          baseUrl,
+          payload,
+          preset.description,
+          reference
+        );
         const metadata = inspectLocalTtsWav(audio);
         const audioSha256 = createHash('sha256').update(audio).digest('hex').toUpperCase();
         const elapsedSeconds = Math.max(0.001, (Date.now() - startedAt) / 1000);
@@ -142,7 +198,17 @@ export class LocalTtsEngineService {
         record.metadata = resultMetadata;
         record.updatedAt = new Date().toISOString();
         await this.writeJournal(journalPath, record);
-        return this.toResult(audio, audioSha256, taskId, payload.voiceProfileId, resultMetadata, modelRevision, this.runtime.backend);
+        return this.toResult(
+          audio,
+          audioSha256,
+          taskId,
+          payload.voiceProfileId,
+          resultMetadata,
+          modelRevision,
+          backend,
+          reference?.mediaId,
+          referenceSha256
+        );
       } catch (error) {
         record.state = error instanceof LocalTtsEngineError && error.statusCode !== undefined && error.statusCode >= 400 && error.statusCode < 500 ? 'failed' : 'unknown';
         record.error = (error instanceof Error ? error.message : String(error)).slice(0, 2000);
@@ -156,8 +222,14 @@ export class LocalTtsEngineService {
     }
   }
 
-  private fingerprint(payload: GenerateSpeechPayload, voiceDescription: string, modelRevision: string): string {
-    const normalized = {
+  private fingerprint(
+    payload: GenerateSpeechPayload,
+    voiceDescription: string,
+    modelRevision: string,
+    referenceMediaId?: string,
+    referenceSha256?: string
+  ): string {
+    const normalized: Record<string, unknown> = {
       text: payload.text.trim(),
       voiceProfileId: payload.voiceProfileId,
       voiceDescription,
@@ -167,10 +239,24 @@ export class LocalTtsEngineService {
       engineCommit: this.engineCommit,
       modelRevision,
     };
-    return createHash('sha256').update(JSON.stringify(normalized)).digest('hex').toUpperCase();
+    // Omit these keys for requests without a reference so existing v1
+    // completed journals retain their original fingerprint and remain replayable.
+    if (referenceMediaId && referenceSha256) {
+      normalized.referenceMediaId = referenceMediaId;
+      normalized.referenceSha256 = referenceSha256;
+    }
+    return createHash('sha256')
+      .update(JSON.stringify(normalized))
+      .digest('hex')
+      .toUpperCase();
   }
 
-  private async requestSpeech(baseUrl: URL, payload: GenerateSpeechPayload, presetDescription: string): Promise<Buffer> {
+  private async requestSpeech(
+    baseUrl: URL,
+    payload: GenerateSpeechPayload,
+    presetDescription: string,
+    reference?: LocalTtsSpeakerReference
+  ): Promise<Buffer> {
     const directions = [presetDescription, payload.instruction?.trim()].filter(Boolean).join(' ');
     const body: Record<string, unknown> = {
       input: '(' + directions + ')' + payload.text.trim(),
@@ -184,12 +270,30 @@ export class LocalTtsEngineService {
     if (params?.cfg !== undefined) body.cfg_scale = params.cfg;
     if (params?.temperature !== undefined) body.temperature = params.temperature;
 
+    let requestBody: BodyInit;
+    const headers: Record<string, string> = { Accept: 'audio/wav' };
+    if (reference) {
+      const form = new FormData();
+      for (const [key, value] of Object.entries(body)) {
+        form.set(key, String(value));
+      }
+      form.set(
+        'speaker_ref',
+        new Blob([new Uint8Array(reference.audio)], { type: reference.mimeType }),
+        reference.fileName
+      );
+      requestBody = form;
+    } else {
+      headers['Content-Type'] = 'application/json';
+      requestBody = JSON.stringify(body);
+    }
+
     let response: Response;
     try {
       response = await fetch(new URL('/tts', baseUrl), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Accept: 'audio/wav' },
-        body: JSON.stringify(body),
+        headers,
+        body: requestBody,
         signal: AbortSignal.timeout(this.configService.get<number>('localTts.requestTimeoutMs', 900000)),
       });
     } catch (error) {
@@ -306,13 +410,30 @@ export class LocalTtsEngineService {
       voiceProfileId,
       record.metadata,
       modelRevision,
-      record.backend || this.configService.get<string>('localTts.requiredBackend', 'Vulkan')
+      record.backend || this.configService.get<string>('localTts.requiredBackend', 'Vulkan'),
+      record.referenceMediaId,
+      record.referenceSha256
     );
   }
 
-  private toResult(audio: Buffer, audioSha256: string, taskId: string, voiceProfileId: string, metadata: WavMetadata & { elapsedSeconds: number; rtf: number }, modelRevision: string, backend: string): LocalTtsSynthesisResult {
+  private toResult(
+    audio: Buffer,
+    audioSha256: string,
+    taskId: string,
+    voiceProfileId: string,
+    metadata: WavMetadata & { elapsedSeconds: number; rtf: number },
+    modelRevision: string,
+    backend: string,
+    referenceMediaId?: string,
+    referenceSha256?: string
+  ): LocalTtsSynthesisResult {
     return {
-      audio, audioSha256, taskId, voiceProfileId,
+      audio,
+      audioSha256,
+      taskId,
+      voiceProfileId,
+      ...(referenceMediaId ? { referenceMediaId } : {}),
+      ...(referenceSha256 ? { referenceSha256 } : {}),
       durationSeconds: metadata.durationSeconds,
       sampleRateHz: metadata.sampleRateHz,
       channels: metadata.channels,
