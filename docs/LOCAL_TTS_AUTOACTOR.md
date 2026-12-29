@@ -71,7 +71,7 @@ Set `AUTOACTOR_TTS_BASE_URL` in Video Ware to the same reachable host name and p
 
 **Security limitation:** AutoActor's non-loopback mode is TTS-API-only: requests to the browser UI and project-management API routes return 403. The TTS endpoints require bearer authentication. AutoActor serves plain HTTP and has no built-in TLS. Use this only on a trusted private network/VPN with a host firewall restricted to the worker. Do not expose the port to the public Internet. For an untrusted network, add a separately managed TLS/authenticated reverse-proxy boundary rather than exposing the raw listener.
 
-Only one AutoActor server process may use a given `AUTOACTOR_VOXCPM2_OUTPUT_DIR`: active-generation exclusion and request-journal coordination are process-local, not distributed locks. Do not run multiple processes against the same journal/output directory.
+TTS HTTP API requests sharing the same `AUTOACTOR_VOXCPM2_OUTPUT_DIR` are serialized across cooperating AutoActor server processes by an OS-managed advisory lock stored as `.autoactor-tts-api.lock` in that directory. The lock is held from request-journal inspection through synthesis or replay and response preparation; the OS releases it when the owning process exits. A competing API request receives HTTP `503` with `X-AutoActor-Retryable: true` and `Retry-After: 60`. `/api/tts/health` probes the same lock and reports `busy=true` while another process holds it. All API instances must resolve to the same local output directory for this guarantee. This lock does **not** coordinate legacy UI/project generation routes running in separate processes; until those entry points use the same lock, run one AutoActor server process per runtime. The lock is not a distributed lock for arbitrary network filesystems.
 
 ## Task and media lifecycle
 
@@ -79,13 +79,15 @@ Only one AutoActor server process may use a given `AUTOACTOR_VOXCPM2_OUTPUT_DIR`
 - Submitting the dialog creates a `generate_speech` PocketBase Task. The worker queues it on `SPEECH` with `jobId = task.id`.
 - The Task ID is also the AutoActor `request_id`. Retries do not create a new ID.
 - The worker creates/reuses an Upload in `queued`, obtains a validated WAV, writes it to the deterministic storage path, and updates the Upload with `externalPath`, `size`, `bytesUploaded`, and `status=uploaded`.
+- The narration Upload lookup is scoped by workspace, user, and task-derived filename. A retry reuses that Upload and does not downgrade `PROCESSING` or `READY` if the normal ingest path has already advanced it.
 - A permanent AutoActor/contract error marks a still-queued Upload `failed`; an already-uploaded or ready record is not downgraded. Transient/unknown-outcome failures leave the queued Upload available for a same-ID retry.
 - The existing PocketBase Upload hook verifies file completeness and creates a `full_ingest` Task. The existing `IngestOrchestratorService` creates/reuses Media and fans out the normal processing tasks.
 - The resulting WAV is ordinary audio Media. The current UI does not place it automatically on the timeline; add it to the timeline through the existing editor flow.
 
 ## Retry and idempotency contract
 
-- Runtime currently synthesizing another request: AutoActor returns HTTP 503 with `Retry-After: 60` and `X-AutoActor-Retryable: true`. BullMQ may retry the same Task ID.
+- Runtime currently synthesizing another request, including in another cooperating AutoActor API process: AutoActor returns HTTP 503 with `Retry-After: 60` and `X-AutoActor-Retryable: true`. BullMQ may retry the same Task ID.
+- The UI voice-catalog proxy reports the API's lock-aware `busy` state and disables task submission while the runtime is busy. A race after catalogue load is still handled by the worker's same-ID retry.
 - Network timeout/connection loss: outcome can be unknown. Retry with exactly the same Task ID/request ID; AutoActor replays a completed result or reports that the journal needs reconciliation.
 - Completed request journal: AutoActor validates the saved WAV digest/metadata and replays the stored artifact rather than regenerating.
 - Request ID with different inputs, failed/incomplete journal, corrupted artifact, invalid profile/reference, or other permanent HTTP error: no automatic regeneration. The speech processor converts non-retryable client errors into BullMQ `UnrecoverableError`, and the Task becomes `FAILED`.
