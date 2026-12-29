@@ -73,7 +73,13 @@ try {
         throw 'The checkout is in detached HEAD state. Run the verification from the intended working branch.'
     }
 
-        Write-ReportLine "Branch: $branch"
+    $head = (& git rev-parse HEAD).Trim()
+    if ($LASTEXITCODE -ne 0) {
+        throw 'Cannot read the current commit.'
+    }
+
+    Write-ReportLine "Repository: $repoRoot"
+    Write-ReportLine "Branch: $branch"
     Write-ReportLine "HEAD: $head"
     $dirty = @(& git status --short 2>&1)
     if ($dirty.Count -gt 0) {
