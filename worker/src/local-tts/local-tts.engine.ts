@@ -344,7 +344,20 @@ export class LocalTtsEngineService {
           error instanceof Error ? error.message : String(error)
         ).slice(0, 2000);
         record.updatedAt = new Date().toISOString();
-        await this.writeJournal(journalPath, record);
+        try {
+          await this.writeJournal(journalPath, record);
+        } catch (journalError) {
+          // The request may already have reached the model process. If the
+          // fail-closed journal update cannot be persisted, BullMQ must still
+          // not retry synthesis automatically.
+          throw new LocalTtsEngineError(
+            'The synthesis outcome is unknown and its journal update failed. Automatic regeneration is blocked; inspect the local runtime and artifact directories before resuming the Task.',
+            undefined,
+            false,
+            { cause: journalError },
+            true
+          );
+        }
         if (error instanceof LocalTtsEngineError) {
           if (record.state === 'unknown' && !error.outcomeUnknown) {
             throw new LocalTtsEngineError(
