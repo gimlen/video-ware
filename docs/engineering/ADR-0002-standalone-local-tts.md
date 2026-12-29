@@ -13,7 +13,7 @@ The previous feature direction delegated the voice catalogue, reference validati
 
 ## Decision
 
-Implement narration as a first-party Video Ware subsystem. Video Ware owns the UI, workspace permissions and voice selection; `generate_speech` Task and BullMQ lifecycle; local runtime provisioning, health and process supervision; voice-direction presets and future user-selected reference audio; request identity, payload fingerprinting, durable journal, locking and crash recovery; WAV validation, normalization, provenance and SHA-256; Upload creation/finalization through the existing `StorageService`; and the existing Upload → `full_ingest` → Media pipeline and timeline/render path.
+Implement narration as a first-party Video Ware subsystem. Video Ware owns the UI, workspace permissions and voice selection; `generate_speech` Task and BullMQ lifecycle; local runtime provisioning, health and process supervision; voice-direction presets and existing workspace audio reference selection; request identity, payload fingerprinting, durable journal, locking and crash recovery; WAV validation, normalization, provenance and SHA-256; Upload creation/finalization through the existing `StorageService`; and the existing Upload → `full_ingest` → Media pipeline and timeline/render path.
 
 The inference engine is an implementation dependency, not a second user-managed application. The NestJS Worker launches and supervises a pinned `llama.cpp` inference process as its child. It binds to loopback only and is never exposed to the browser or network. A repository-owned PowerShell provisioner obtains/builds the pinned runtime and model into Video Ware's data root.
 
@@ -61,7 +61,7 @@ The versioned upstream TTS documentation lists VoxCPM2, voice design from a lead
 - Spawn the process without a shell; validate all paths and arguments; bound runtime, output size and stderr; kill the process on timeout/cancellation where supported.
 - Bind the engine to loopback only. No public listener, browser connection or remote API token.
 - Validate RIFF/WAVE structure and actual sample metadata. The current adapter expects PCM16 mono 48 kHz; confirm this with real VoxCPM2 output before marking live acceptance.
-- Preserve workspace/user authorization for reference media and output Upload records.
+- Preserve workspace authorization for reference Media and Upload records. The browser sends only a Media ID; the Worker resolves the authoritative Media/Upload pair, validates the path, format, size and duration, hashes the bytes, and includes the reference Media ID/SHA-256 in the synthesis fingerprint and journal.
 - Generated narration must continue through the existing Upload → `full_ingest` → Media pipeline. The Upload hook remains authoritative; the narration orchestrator adds an idempotent `ensureFullIngestTask` fallback for hook task-creation failures. Do not create Media directly, a parallel media catalogue or timeline.
 
 ## Consequences
@@ -77,7 +77,7 @@ Trade-offs: initial provisioning requires Git, CMake, Visual Studio 2022 C++ too
 3. The provisioning script builds the pinned Vulkan runtime, verifies executable/model hashes and records license notices.
 4. An operator can provision once, disable network access and still generate.
 5. Worker owns inference process startup, readiness, bounded lifecycle and shutdown.
-6. Video Ware voice-direction presets work; later speaker-reference selection must be workspace-authorized and hash-verified.
+6. Video Ware voice-direction presets and existing workspace WAV/MP3 speaker references work; the worker rejects wrong-workspace, non-audio, unsupported or malformed references and binds reference Media ID/SHA-256 to the request journal.
 7. Same-Task replay, changed-payload conflict, crash recovery, lock collision and unknown-outcome paths are tested.
 8. The WAV becomes exactly one normal Upload, then exactly one Media record through the existing ingest pipeline.
 9. The result can be used by the current timeline and FFmpeg render path.
