@@ -68,7 +68,6 @@ export function formatTaskSource(task: Task): string {
   return `${task.sourceType}: ${task.sourceId}`;
 }
 
-
 /** Resolve the normal Upload created by a completed local narration task. */
 export function generatedAudioUploadId(task: Task): string | null {
   if (task.type !== TaskType.GENERATE_SPEECH || !task.result) return null;
