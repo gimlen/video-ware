@@ -56,7 +56,8 @@ The versioned upstream TTS documentation lists VoxCPM2, voice design from a lead
 - Persist a normalized payload fingerprint and engine/model identity before starting inference.
 - Reuse a verified completed WAV for an identical Task ID; never launch another synthesis merely because an earlier caller timed out.
 - Treat a crash after inference begins but before a verified result is journaled as requiring reconciliation. Do not blindly regenerate.
-- Serialize access to the local runtime/model. The current lock uses exclusive file creation (`open('wx')`) in the local data root; it coordinates processes sharing that path but does not auto-release on process crash. Stale locks fail closed and need explicit inspection/recovery.
+- Permit only one Worker process per `LOCAL_TTS_DATA_DIR`. `journal/.runtime.lock` is held for the managed `llama-server` lifetime and prevents a second Worker from binding another runtime to the same port.
+- Serialize inference with a separate `journal/.synthesis.lock`. Both locks use exclusive file creation (`open('wx')`), not OS advisory locks. They remain after a process crash; stale locks fail closed and require explicit inspection/recovery. The runtime lock is released only after the child process exits; if process termination cannot be confirmed, retain the lock.
 - Spawn the process without a shell; validate all paths and arguments; bound runtime, output size and stderr; kill the process on timeout/cancellation where supported.
 - Bind the engine to loopback only. No public listener, browser connection or remote API token.
 - Validate RIFF/WAVE structure and actual sample metadata. The current adapter expects PCM16 mono 48 kHz; confirm this with real VoxCPM2 output before marking live acceptance.
