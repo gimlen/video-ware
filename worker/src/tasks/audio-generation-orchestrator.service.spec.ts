@@ -235,6 +235,33 @@ describe('AudioGenerationOrchestratorService', () => {
     expect(storage.upload).not.toHaveBeenCalled();
   });
 
+  it('preserves READY status when replaying a successfully ingested narration task', async () => {
+    uploadMutator.getFirstByFilter.mockResolvedValue({
+      id: 'upload-1',
+      name: 'narration-task-tts-1.wav',
+      size: synthesis.audio.length,
+      status: UploadStatus.READY,
+      externalPath: 'uploads/workspace-1/upload-1/original.wav',
+      bytesUploaded: synthesis.audio.length,
+      WorkspaceRef: 'workspace-1',
+      UserRef: 'user-1',
+    });
+
+    await service.generate('task-tts-1', 'workspace-1', 'user-1', payload);
+
+    expect(autoActor.synthesize).toHaveBeenCalledWith(
+      expect.objectContaining({ requestId: 'task-tts-1' })
+    );
+    expect(storage.upload).toHaveBeenCalledWith(
+      'uploads/workspace-1/upload-1/original.wav',
+      synthesis.audio
+    );
+    expect(uploadMutator.update).toHaveBeenCalledWith(
+      'upload-1',
+      expect.objectContaining({ status: UploadStatus.READY })
+    );
+  });
+
   it('does not downgrade an already-uploaded record when the request journal later conflicts', async () => {
     uploadMutator.getFirstByFilter.mockResolvedValue({
       id: 'upload-1',
