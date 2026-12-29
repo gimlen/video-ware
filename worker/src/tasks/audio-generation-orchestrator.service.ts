@@ -124,8 +124,29 @@ export class AudioGenerationOrchestratorService {
       errorMessage: '',
     });
 
+    // PocketBase's upload hook is the normal producer of full_ingest, but it
+    // logs and swallows task-create errors. It also intentionally does not
+    // retrigger once an Upload is already uploaded. Ensure the canonical
+    // ingest task exists after the Upload update so a successful WAV cannot
+    // become an orphaned Upload with no Media pipeline.
+    const ingest = await this.pocketbaseService.taskMutator.ensureFullIngestTask(
+      workspaceId,
+      userId,
+      finalizedUpload.id
+    );
+    if (ingest.created) {
+      this.logger.log(
+        `Created fallback full_ingest task ${ingest.task.id} for narration Upload ${finalizedUpload.id}`
+      );
+    } else {
+      this.logger.debug(
+        `Reused full_ingest task ${ingest.task.id} for narration Upload ${finalizedUpload.id}`
+      );
+    }
     const result = {
       uploadId: finalizedUpload.id,
+      fullIngestTaskId: ingest.task.id,
+      fullIngestTaskCreated: ingest.created,
       fileName: finalizedUpload.name,
       storagePath,
       bytes: synthesis.audio.length,
