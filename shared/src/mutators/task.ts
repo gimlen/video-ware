@@ -85,13 +85,19 @@ export class TaskMutator extends BaseMutator<Task, TaskInput> {
       }
     );
     const existing = await this.getFullList(filter, '-created', undefined, 100);
-    const reusable = existing.find(
+    // getFullList is sorted newest-first. Prefer any active attempt; only
+    // reuse SUCCESS when it is the latest attempt. A newer FAILED/CANCELED
+    // attempt must be recoverable even when an older successful task exists.
+    const active = existing.find(
       (task) =>
         task.status === TaskStatus.QUEUED ||
-        task.status === TaskStatus.RUNNING ||
-        task.status === TaskStatus.SUCCESS
+        task.status === TaskStatus.RUNNING
     );
-    if (reusable) return { task: reusable, created: false };
+    if (active) return { task: active, created: false };
+    const latest = existing[0];
+    if (latest?.status === TaskStatus.SUCCESS) {
+      return { task: latest, created: false };
+    }
 
     const task = await this.create({
       sourceType: 'upload',
