@@ -440,16 +440,18 @@ describe('AudioGenerationOrchestratorService', () => {
     expect(storage.upload).not.toHaveBeenCalled();
   });
 
-  it('does not upload when the synthesis outcome is unknown', async () => {
+  it('preserves a queued Upload when the synthesis outcome is unknown', async () => {
     localEngine.synthesize.mockRejectedValue(new LocalTtsEngineError(
-      'The previous synthesis outcome is unknown. Automatic regeneration is blocked.'
+      'The previous synthesis outcome is unknown. Automatic regeneration is blocked.',
+      undefined,
+      false,
+      undefined,
+      true
     ));
     await expect(service.generate('task-tts-1', 'workspace-1', 'user-1', payload))
-      .rejects.toThrow('outcome is unknown');
+      .rejects.toMatchObject({ outcomeUnknown: true, retryable: false });
     expect(storage.upload).not.toHaveBeenCalled();
-    expect(uploadMutator.update).toHaveBeenCalledWith('upload-1', expect.objectContaining({
-      status: UploadStatus.FAILED,
-    }));
+    expect(uploadMutator.update).not.toHaveBeenCalled();
   });
 
   it('does not downgrade a PROCESSING narration Upload after a permanent synthesis error', async () => {
@@ -464,12 +466,12 @@ describe('AudioGenerationOrchestratorService', () => {
       UserRef: 'user-1',
     });
     localEngine.synthesize.mockRejectedValue(
-      new LocalTtsEngineError('The previous synthesis outcome is unknown.')
+      new LocalTtsEngineError('The TTS request was rejected permanently.', 400, false)
     );
 
     await expect(
       service.generate('task-tts-1', 'workspace-1', 'user-1', payload)
-    ).rejects.toThrow('outcome is unknown');
+    ).rejects.toThrow('rejected permanently');
 
     expect(uploadMutator.update).not.toHaveBeenCalled();
     expect(storage.upload).not.toHaveBeenCalled();
