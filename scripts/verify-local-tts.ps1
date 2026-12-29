@@ -1,0 +1,226 @@
+[CmdletBinding()]
+param(
+    [switch]$FullSuite
+)
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+
+$repoRoot = Split-Path -Parent $PSScriptRoot
+Push-Location $repoRoot
+
+$stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+$reportPath = Join-Path ([System.IO.Path]::GetTempPath()) "VideoWare-local-tts-$stamp-$([guid]::NewGuid().ToString('N').Substring(0,8)).log"
+$results = [System.Collections.Generic.List[object]]::new()
+$allPassed = $true
+
+function Write-ReportLine {
+    param([string]$Line)
+    Add-Content -LiteralPath $reportPath -Value $Line -Encoding UTF8
+    Write-Host $Line
+}
+
+function Invoke-Check {
+    param(
+        [Parameter(Mandatory)][string]$Name,
+        [Parameter(Mandatory)][scriptblock]$Action
+    )
+
+    Write-ReportLine ''
+    Write-ReportLine "=== $Name ==="
+    $global:LASTEXITCODE = 0
+    try {
+        $output = @(& $Action 2>&1)
+        $exitCode = 0
+        if ($null -ne $global:LASTEXITCODE) {
+            $exitCode = [int]$global:LASTEXITCODE
+        }
+        foreach ($item in $output) {
+            $line = [string]$item
+            Add-Content -LiteralPath $reportPath -Value $line -Encoding UTF8
+            Write-Host $line
+        }
+        if ($exitCode -ne 0) {
+            throw "Process exited with code $exitCode"
+        }
+        $results.Add([pscustomobject]@{
+            Name = $Name
+            Status = 'PASS'
+            Detail = "exit $exitCode"
+        })
+        Write-ReportLine 'RESULT: PASS'
+        return $true
+    }
+    catch {
+        $results.Add([pscustomobject]@{
+            Name = $Name
+            Status = 'FAIL'
+            Detail = $_.Exception.Message
+        })
+        Write-ReportLine ("RESULT: FAIL — " + $_.Exception.Message)
+        return $false
+    }
+}
+
+try {
+    Set-Content -LiteralPath $reportPath -Value "Video Ware local AutoActor TTS verification — $(Get-Date -Format o)" -Encoding UTF8
+
+    $branch = (& git branch --show-current).Trim()
+    if ($LASTEXITCODE -ne 0) {
+        throw 'Cannot read the current Git branch.'
+    }
+    if ($branch -ne 'feat/autoactor-local-tts') {
+        throw "Expected branch feat/autoactor-local-tts; current branch is '$branch'. No tests were started."
+    }
+
+    $origin = (& git remote get-url origin).Trim()
+    if ($LASTEXITCODE -ne 0 -or $origin -notmatch '(^|[:/])gimlen/video-ware(\.git)?$') {
+        throw "The origin remote does not identify gimlen/video-ware: '$origin'. No tests were started."
+    }
+
+    $head = (& git rev-parse HEAD).Trim()
+    if ($LASTEXITCODE -ne 0) {
+        throw 'Cannot read the current commit.'
+    }
+
+    Write-ReportLine "Repository: $repoRoot"
+    Write-ReportLine "Origin: $origin"
+    Write-ReportLine "Branch: $branch"
+    Write-ReportLine "HEAD: $head"
+    $dirty = @(& git status --short 2>&1)
+    if ($dirty.Count -gt 0) {
+        Write-ReportLine 'Working tree: has local changes (left untouched)'
+        $dirty | ForEach-Object { Write-ReportLine ([string]$_) }
+    }
+    else {
+        Write-ReportLine 'Working tree: clean'
+    }
+
+    $node = Get-Command node -ErrorAction SilentlyContinue
+    if (-not $node) {
+        throw 'node.exe was not found on PATH.'
+    }
+    $nodeVersion = (& $node.Source --version).Trim()
+    if ($LASTEXITCODE -ne 0) {
+        throw 'The selected Node.js runtime cannot be started.'
+    }
+    $nodeMajor = [int](($nodeVersion.TrimStart('v')).Split('.')[0])
+    if ($nodeMajor -lt 22) {
+        throw "Node.js 22 or newer is required; found $nodeVersion."
+    }
+
+    $yarn = Get-Command yarn -ErrorAction SilentlyContinue
+    if (-not $yarn) {
+        throw 'yarn was not found on PATH. Enable Corepack or activate Yarn 4.12.0 first.'
+    }
+    $yarnVersion = (& $yarn.Source --version).Trim()
+    if ($LASTEXITCODE -ne 0 -or $yarnVersion -ne '4.12.0') {
+        throw "Yarn 4.12.0 is required; found '$yarnVersion'."
+    }
+
+    Write-ReportLine "Node.js: $nodeVersion"
+    Write-ReportLine "Yarn: $yarnVersion"
+    Write-ReportLine 'AutoActor API / VoxCPM2 synthesis: NOT STARTED'
+    Write-ReportLine 'PocketBase, Redis and external services: NOT REQUIRED'
+
+    $allPassed = (Invoke-Check -Name 'Build shared workspace contracts' -Action {
+        & $yarn.Source workspace '@project/shared' build
+    }) -and $allPassed
+
+    $webappTests = @(
+        'src/components/media/generate-voiceover-dialog.test.tsx',
+        'src/components/task/task-details-generated-audio.test.tsx',
+        'src/components/task/task-format.spec.ts',
+        'src/components/task/task-type-filter.spec.ts'
+    )
+    $workerTests = @(
+        'src/local-tts/autoactor-tts.client.spec.ts',
+        'src/local-tts/autoactor-speech.processor.spec.ts',
+        'src/tasks/audio-generation-orchestrator.service.spec.ts',
+        'src/config/__tests__/local-tts-config.spec.ts',
+        'src/queue/queue.service.speech.spec.ts'
+    )
+
+    if ($FullSuite) {
+        $allPassed = (Invoke-Check -Name 'Full webapp Vitest suite' -Action {
+            & $yarn.Source workspace '@project/webapp' test
+        }) -and $allPassed
+        $allPassed = (Invoke-Check -Name 'Full worker Vitest suite' -Action {
+            & $yarn.Source workspace '@project/worker' test
+        }) -and $allPassed
+    }
+    else {
+        $allPassed = (Invoke-Check -Name 'Focused webapp voiceover component and helper tests' -Action {
+            & $yarn.Source workspace '@project/webapp' test @webappTests
+        }) -and $allPassed
+        $allPassed = (Invoke-Check -Name 'Focused worker AutoActor client, processor, queue and Upload tests' -Action {
+            & $yarn.Source workspace '@project/worker' test @workerTests
+        }) -and $allPassed
+    }
+
+    $allPassed = (Invoke-Check -Name 'Webapp TypeScript typecheck' -Action {
+        & $yarn.Source workspace '@project/webapp' typecheck
+    }) -and $allPassed
+
+    $allPassed = (Invoke-Check -Name 'Worker TypeScript typecheck' -Action {
+        & $yarn.Source workspace '@project/worker' typecheck
+    }) -and $allPassed
+
+    $formatPaths = @(
+        'webapp/src/components/media/generate-voiceover-dialog.tsx',
+        'webapp/src/components/media/generate-voiceover-dialog.test.tsx',
+        'webapp/src/components/task/task-details.tsx',
+        'webapp/src/components/task/task-details-generated-audio.test.tsx',
+        'webapp/src/components/task/task-format.ts',
+        'webapp/src/components/task/task-format.spec.ts',
+        'webapp/src/components/task/task-type-filter.tsx',
+        'webapp/src/components/task/task-type-filter.spec.ts',
+        'worker/src/local-tts/autoactor-tts.client.ts',
+        'worker/src/local-tts/autoactor-tts.client.spec.ts',
+        'worker/src/local-tts/autoactor-speech.processor.ts',
+        'worker/src/local-tts/autoactor-speech.processor.spec.ts',
+        'worker/src/tasks/audio-generation-orchestrator.service.ts',
+        'worker/src/tasks/audio-generation-orchestrator.service.spec.ts'
+    )
+    $allPassed = (Invoke-Check -Name 'Prettier check for TTS integration files' -Action {
+        & $yarn.Source prettier --check @formatPaths
+    }) -and $allPassed
+
+    $allPassed = (Invoke-Check -Name 'PowerShell parser check' -Action {
+        $tokens = $null
+        $parseErrors = $null
+        [System.Management.Automation.Language.Parser]::ParseFile(
+            (Join-Path $repoRoot 'scripts/verify-local-tts.ps1'),
+            [ref]$tokens,
+            [ref]$parseErrors
+        ) | Out-Null
+        if ($parseErrors.Count -gt 0) {
+            $parseErrors | ForEach-Object { Write-Output $_ }
+            throw 'PowerShell parser validation failed.'
+        }
+        Write-Output 'PASS: scripts/verify-local-tts.ps1'
+    }) -and $allPassed
+
+    $allPassed = (Invoke-Check -Name 'Git whitespace validation' -Action {
+        & git diff --check
+    }) -and $allPassed
+}
+catch {
+    $allPassed = $false
+    Write-ReportLine ("FATAL: " + $_.Exception.Message)
+}
+finally {
+    Write-ReportLine ''
+    Write-ReportLine '=== SUMMARY ==='
+    $results | ForEach-Object {
+        Write-ReportLine ("{0}: {1} — {2}" -f $_.Status, $_.Name, $_.Detail)
+    }
+    Write-ReportLine ("OVERALL: " + $(if ($allPassed) { 'PASS' } else { 'FAIL' }))
+    Write-ReportLine "REPORT: $reportPath"
+    Pop-Location
+}
+
+if (-not $allPassed) {
+    exit 1
+}
+exit 0
