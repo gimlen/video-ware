@@ -223,6 +223,23 @@ export class AutoActorTtsClient {
       );
     }
 
+    const declaredProfileId = response.headers.get(
+      'x-autoactor-voice-profile-id'
+    );
+    if (declaredProfileId !== request.voiceProfileId) {
+      throw new AutoActorTtsClientError(
+        'AutoActor response voice profile ID does not match the submitted request.'
+      );
+    }
+    const referenceSha256 = response.headers
+      .get('x-autoactor-reference-sha256')
+      ?.toUpperCase();
+    if (!referenceSha256 || !/^[0-9A-F]{64}$/.test(referenceSha256)) {
+      throw new AutoActorTtsClientError(
+        'AutoActor response is missing a valid reference WAV SHA-256.'
+      );
+    }
+
     const audio = await this.readBoundedBody(response);
     const metadata = inspectPcm16Mono48kWav(audio);
     const audioSha256 = createHash('sha256').update(audio).digest('hex').toUpperCase();
@@ -253,8 +270,7 @@ export class AutoActorTtsClient {
       audio,
       audioSha256,
       requestId: request.requestId,
-      voiceProfileId:
-        response.headers.get('x-autoactor-voice-profile-id') || request.voiceProfileId,
+      voiceProfileId: declaredProfileId,
       durationSeconds: metadata.durationSeconds,
       sampleRateHz: metadata.sampleRateHz,
       channels: metadata.channels,
@@ -271,8 +287,7 @@ export class AutoActorTtsClient {
       runtimeRevision:
         response.headers.get('x-autoactor-runtime-revision') || undefined,
       backend: response.headers.get('x-autoactor-backend') || undefined,
-      referenceSha256:
-        response.headers.get('x-autoactor-reference-sha256') || '',
+      referenceSha256,
     };
   }
 
