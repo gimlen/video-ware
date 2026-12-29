@@ -177,9 +177,8 @@ const LabelsDetectionConfigSchema = z
   })
   .passthrough();
 
-// Local narration synthesis request. Keep this provider-neutral: the worker
-// owns the transport contract, while AutoActor remains an independently
-// installed local runtime.
+// Local narration synthesis request. The Video Ware worker owns the runtime
+// process, inference adapter, journal, locking and output provenance.
 export const GenerateSpeechPayloadSchema = z
   .object({
     text: z.string().trim().min(1).max(20_000),
