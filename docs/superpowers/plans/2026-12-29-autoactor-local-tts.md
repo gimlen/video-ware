@@ -6,7 +6,7 @@
 **AutoActor branch:** `feat/local-tts-http-api`  
 **Status vocabulary:** `IMPLEMENTED` means code/docs are present; `TESTS AUTHORED — NOT RUN` means test files exist but no execution result is available; `LIVE ACCEPTANCE NOT RUN` means owner runtime behavior has not been verified.
 
-> A checked implementation item is **not** a passed test. Do not mark a verification gate complete until the exact command/run, commit SHA, and result have been observed.
+> A checked implementation item is **not** a passed test. Do not mark a verification gate complete until the owner has run the local command and returned output tied to the exact commit SHA.
 
 ## Goal and architecture
 
@@ -36,7 +36,7 @@ AutoActor exposes the versioned `autoactor.tts.v1` HTTP contract backed by its V
 | 4. Worker orchestration and Upload | **IMPLEMENTED** — task identity checks, owner-scoped Upload reuse, deterministic storage path, WAV provenance, status preservation on retry | **TESTS AUTHORED — NOT RUN**. PocketBase hook/full-ingest live behavior not verified |
 | 5. Voice UI | **IMPLEMENTED** — authenticated voice proxy, approved profile selector, text/seed/instruction input, busy-state handling, task submission, realtime task status/stage/failure, Task Details link and generated Media link after ingest | Unit tests plus Testing Library component tests for catalogue/busy/submit/status transitions and Task Details Media-event navigation are **AUTHORED — NOT RUN**; browser E2E remains open (no Playwright setup in this repo branch) |
 | 6. Documentation and engineering rules | **IMPLEMENTED** — operations guide, ADR, adapted playbook, agent rules, project profile, manual evaluation fixtures, checkpoint/verification templates and five on-demand skills | Source paths checked through GitHub; instruction regression cases are not evaluated |
-| 7. Verification / owner acceptance | **NOT COMPLETE** | AutoActor Actions fails before runner assignment; Video Ware Actions currently shows no runs; owner workstation acceptance not run |
+| 7. Verification / owner acceptance | **NOT COMPLETE** | Focused local Windows verification scripts are present in both feature branches; owner-run output and live workstation acceptance are still pending |
 
 ## 1. AutoActor local HTTP contract — IMPLEMENTED
 
@@ -64,7 +64,7 @@ AutoActor exposes the versioned `autoactor.tts.v1` HTTP contract backed by its V
 - Busy-runtime retryable response.
 - Cross-process lock exclusion/recovery, health reports external lock, and synthesis rejected with 503 while another process owns the lock.
 
-**Verification gate — OPEN:** run `python -m pytest -q` and the existing static asset syntax check on the exact AutoActor HEAD. GPU/live synthesis is a separate owner acceptance gate.
+**Verification gate — OPEN:** run `scripts/verify-local-tts.ps1` in the AutoActor checkout. The broader `scripts/acceptance-windows.ps1` is available for the full Python/packaging acceptance. GPU/live synthesis is a separate owner acceptance gate.
 
 ## 2. Video Ware AutoActor HTTP client — IMPLEMENTED
 
@@ -88,7 +88,7 @@ AutoActor exposes the versioned `autoactor.tts.v1` HTTP contract backed by its V
 - Same-ID timeout replay semantics.
 - Explicit retryable-header classification vs permanent errors.
 
-**Verification gate — OPEN:** run the worker client Vitest tests, formatting/lint and worker typecheck.
+**Verification gate — OPEN:** run the Video Ware `scripts/verify-local-tts.ps1`; it runs the focused worker tests, worker typecheck and integration-file formatting checks.
 
 ## 3. Speech task contract and BullMQ routing — IMPLEMENTED
 
@@ -109,7 +109,7 @@ AutoActor exposes the versioned `autoactor.tts.v1` HTTP contract backed by its V
 - Speech job routes to the expected queue and retains task ID across duplicate enqueue.
 - Configuration validation for timeout and token policy.
 
-**Verification gate — OPEN:** build `@project/shared`, run relevant worker queue/config tests, and run worker typecheck.
+**Verification gate — OPEN:** run the Video Ware local verification script; it builds `@project/shared`, runs the speech queue/config tests, and typechecks the worker.
 
 ## 4. Worker orchestration and Upload lifecycle — IMPLEMENTED
 
@@ -137,7 +137,7 @@ AutoActor exposes the versioned `autoactor.tts.v1` HTTP contract backed by its V
 - Preserve READY on replay; do not downgrade already-uploaded records.
 - Processor permanent/retryable outcome handling.
 
-**Verification gate — OPEN:** run orchestrator and processor tests. Then verify on a real PocketBase/worker/storage stack that one Upload transition creates one full-ingest task and one audio Media record.
+**Verification gate — OPEN:** the Video Ware local verification script includes orchestrator and processor tests. Separately verify on a real PocketBase/worker/storage stack that one Upload transition creates one full-ingest task and one audio Media record.
 
 ## 5. Voice selection and narration creation UI — IMPLEMENTED
 
@@ -157,7 +157,7 @@ AutoActor exposes the versioned `autoactor.tts.v1` HTTP contract backed by its V
 **Remaining**
 - Component coverage is authored in `webapp/src/components/media/generate-voiceover-dialog.test.tsx` and `webapp/src/components/task/task-details-generated-audio.test.tsx`. It covers catalogue auth/header handling, task payload submission, busy-state blocking, queued/running/success/failed/canceled messaging, the Task Details link, workspace/UploadRef filtering for Media events, and subscription cleanup.
 
-**Verification gate — OPEN:** run the webapp unit tests, typecheck/lint/format checks. The current Video Ware branch has no Playwright configuration, script, or E2E project; do not introduce a second browser-test harness solely for this feature. Browser-level E2E and live-stack acceptance remain separate open gates. Do not add a parallel task-status store or polling layer.
+**Verification gate — OPEN:** run the Video Ware local verification script for component tests, typecheck and formatting. The current branch has no Playwright configuration, script, or E2E project; do not introduce a second browser-test harness solely for this feature. Browser-level E2E and live-stack acceptance remain separate open gates. Do not add a parallel task-status store or polling layer.
 
 ## 6. Documentation and engineering rules — IMPLEMENTED
 
@@ -165,6 +165,7 @@ AutoActor exposes the versioned `autoactor.tts.v1` HTTP contract backed by its V
 - `AGENTS.md`
 - `docs/engineering/AI_DEVELOPMENT_RULES.md`
 - `docs/engineering/PROJECT_PROFILE.md`
+- `docs/engineering/LOCAL_VERIFICATION.md`
 - `docs/engineering/PLAYBOOK_ADOPTION.md`
 - `docs/engineering/ADR-0001-local-autoactor-tts.md`
 - `docs/LOCAL_TTS_AUTOACTOR.md`
@@ -177,13 +178,12 @@ The uploaded playbook was selectively adapted. The archive itself was not copied
 
 **Documentation gate:** re-check links and current lock/retry statements during final review; run agent-behavior evaluation fixtures only when an appropriate trace/evaluator is available.
 
-## 7. Verification and owner live acceptance — NOT COMPLETE
+## 7. Local verification and owner live acceptance — NOT COMPLETE
 
-**Repository tests and CI**
-- Run AutoActor full Python suite and syntax checks.
-- Run Video Ware shared build, worker tests/typecheck/build, relevant webapp tests, format/lint and final review.
-- Use only exact HEADs for any claimed results.
-- Investigate GitHub Actions runner/no-run conditions. A job that fails before runner assignment is not an application test failure; a missing run is not a pass.
+**Owner-run Windows checks**
+- AutoActor: `scripts/verify-local-tts.ps1` for the focused TTS API/lock suite, JavaScript syntax/module checks and PowerShell parser checks; `scripts/acceptance-windows.ps1` for the broader Python/packaging diagnostics.
+- Video Ware: `scripts/verify-local-tts.ps1` for shared contract build, focused webapp/worker Vitest tests, typechecks and formatting checks. Pass `-FullSuite` to run full webapp and worker suites.
+- The scripts do not start live VoxCPM2 synthesis. A script being present is not a test result; mark a gate only after the owner returns its output for the exact HEAD.
 
 **Owner workstation / live stack**
 1. Verify AutoActor health and approved voice catalogue from the worker-reachable address.
