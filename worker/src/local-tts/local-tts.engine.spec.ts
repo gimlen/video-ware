@@ -198,6 +198,48 @@ describe('LocalTtsEngineService', () => {
     expect(result.referenceSha256).toBe(referenceSha256);
   });
 
+  it('replays a completed Task without reopening a deleted speaker reference', async () => {
+    const referenceBytes = Buffer.from([0x49, 0x44, 0x33, 0x04, 0, 0, 0, 0]);
+    const referenceSha256 = createHash('sha256')
+      .update(referenceBytes)
+      .digest('hex')
+      .toUpperCase();
+    const reference = {
+      mediaId: 'media-reference-deleted',
+      fileName: 'speaker-reference.mp3',
+      mimeType: 'audio/mpeg' as const,
+      audio: referenceBytes,
+      sha256: referenceSha256,
+      durationSeconds: 8,
+    };
+    const taskPayload = {
+      ...payload,
+      referenceMediaId: reference.mediaId,
+    };
+
+    const first = await engine.synthesize(
+      'task-tts-reference-deleted',
+      taskPayload,
+      reference
+    );
+    const referenceResolver = vi.fn(async () => {
+      throw new Error('The original workspace Media was removed after generation.');
+    });
+
+    const replay = await engine.synthesize(
+      'task-tts-reference-deleted',
+      taskPayload,
+      referenceResolver
+    );
+
+    expect(referenceResolver).not.toHaveBeenCalled();
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    expect(replay.audio).toEqual(first.audio);
+    expect(replay.audioSha256).toBe(first.audioSha256);
+    expect(replay.referenceMediaId).toBe(reference.mediaId);
+    expect(replay.referenceSha256).toBe(referenceSha256);
+  });
+
   it('binds a Task ID to the exact speaker reference bytes and rejects changed reference audio', async () => {
     const firstBytes = Buffer.from([0x49, 0x44, 0x33, 0x04, 0, 0, 0, 0]);
     const secondBytes = Buffer.from([0x49, 0x44, 0x33, 0x05, 0, 0, 0, 0]);
