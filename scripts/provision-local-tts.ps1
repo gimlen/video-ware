@@ -289,7 +289,7 @@ try {
 
     if ($runtimeAlreadyProvisioned) {
         Write-Host 'Pinned llama-server runtime already exists; source checkout and Git are not required for this verification/provisioning pass.'
-        $sourcePath = Join-Path $DataDir 'sourcellama.cpp'
+        $sourcePath = Join-Path $DataDir 'source\llama.cpp'
     }
     else {
         $gitExe = Assert-RequiredCommand -Name 'git'
