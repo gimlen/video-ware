@@ -17,7 +17,7 @@ Video Ware worker environment:
 | `AUTOACTOR_TTS_API_TOKEN` | empty | Server-side bearer token; required by the worker config for non-loopback destinations |
 | `AUTOACTOR_TTS_TIMEOUT_MS` | `1000000` | HTTP request timeout in milliseconds |
 
-A configured worker token must satisfy the current Video Ware environment schema (minimum 16 characters). Never put this value in a `NEXT_PUBLIC_*` variable or browser code.
+A configured non-empty worker token must satisfy the Video Ware environment schema (minimum 16 characters). An empty token is allowed for loopback-only use; the worker client rejects a non-loopback AutoActor URL unless a token is configured. Never put this value in a `NEXT_PUBLIC_*` variable or browser code.
 
 AutoActor environment:
 
