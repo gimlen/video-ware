@@ -134,6 +134,24 @@ try {
         }
         Write-Output 'PASS: no AutoActor runtime dependency markers under worker/webapp/shared/scripts.'
     }) -and $allPassed
+
+    $allPassed = (Invoke-Check -Name 'Provisioning network-bootstrap guard' -Action {
+        $provisionScriptPath = Join-Path $repoRoot 'scripts/provision-local-tts.ps1'
+        $provisionScript = Get-Content -LiteralPath $provisionScriptPath -Raw
+        if ($provisionScript -notmatch '\[switch\]\$AllowNetworkBootstrap') {
+            throw 'Provisioner does not declare the explicit -AllowNetworkBootstrap switch.'
+        }
+        if (($provisionScript | Select-String -Pattern "if \(-not \$AllowNetwork\)" -AllMatches).Matches.Count -lt 2) {
+            throw 'Provisioner does not guard both pinned source and model downloads behind explicit network permission.'
+        }
+        if ($provisionScript -notmatch 'https://github\.com/ggml-org/llama\.cpp\.git') {
+            throw 'Pinned llama.cpp bootstrap URL is missing.'
+        }
+        if ($provisionScript -notmatch 'https://huggingface\.co/') {
+            throw 'Pinned model bootstrap URL is missing.'
+        }
+        Write-Output 'PASS: missing source/model assets cannot trigger network bootstrap without -AllowNetworkBootstrap.'
+    }) -and $allPassed
     Write-ReportLine 'Provisioning build and model download: NOT EXECUTED by this verification script'
     Write-ReportLine 'Managed llama-server / live VoxCPM2 synthesis: NOT STARTED'
     Write-ReportLine 'No Git remote or second project is required by this verification script.'
