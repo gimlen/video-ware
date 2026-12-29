@@ -127,8 +127,8 @@ export enum TaskType {
   FULL_INGEST = 'full_ingest',
   CLEANUP = 'cleanup',
   INGEST_BACKFILL = 'ingest_backfill',
-  // Local TTS synthesis through the optional AutoActor service. Runs as a
-  // normal BullMQ SPEECH job and finalizes the WAV through the Upload pipeline.
+  // Video Ware-managed local VoxCPM2 voiceover. Runs as a normal BullMQ
+  // SPEECH job and finalizes the WAV through the existing Upload pipeline.
   GENERATE_SPEECH = 'generate_speech',
 }
 
