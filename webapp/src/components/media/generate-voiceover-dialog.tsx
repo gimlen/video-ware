@@ -34,8 +34,8 @@ interface VoiceProfileOption {
 }
 
 interface VoiceCatalogResponse {
-  contract: 'autoactor.tts.v1';
-  busy: boolean;
+  contract: 'video-ware.local-tts.v1';
+  runtimeManagedByWorker: boolean;
   profiles: VoiceProfileOption[];
 }
 
@@ -51,7 +51,6 @@ export function GenerateVoiceoverDialog({
   const [open, setOpen] = useState(false);
   const [profiles, setProfiles] = useState<VoiceProfileOption[]>([]);
   const [profilesLoading, setProfilesLoading] = useState(false);
-  const [runtimeBusy, setRuntimeBusy] = useState(false);
   const [text, setText] = useState('');
   const [voiceProfileId, setVoiceProfileId] = useState('');
   const [seed, setSeed] = useState('42');
@@ -96,21 +95,20 @@ export function GenerateVoiceoverDialog({
         }
         if (
           !('profiles' in body) ||
-          body.contract !== 'autoactor.tts.v1' ||
+          body.contract !== 'video-ware.local-tts.v1' ||
           !Array.isArray(body.profiles)
         ) {
           throw new Error('The voice catalog response is invalid.');
         }
         if (cancelled) return;
         setProfiles(body.profiles);
-        setRuntimeBusy(body.busy);
         setVoiceProfileId(current =>
           body.profiles.some(profile => profile.id === current)
             ? current
             : body.profiles[0]?.id ?? ''
         );
         if (body.profiles.length === 0) {
-          toast.error('AutoActor has no approved, available voice profiles.');
+          toast.error('Video Ware has no local voice presets configured.');
         }
       } catch (error) {
         if (!cancelled) {
@@ -139,8 +137,7 @@ export function GenerateVoiceoverDialog({
     parsedSeed >= 0 &&
     instruction.length <= 2_000 &&
     !submitting &&
-    !profilesLoading &&
-    !runtimeBusy;
+    !profilesLoading;
 
   const handleSubmit = async () => {
     if (!canSubmit) return;
@@ -196,8 +193,7 @@ export function GenerateVoiceoverDialog({
               Generate local voice-over
             </DialogTitle>
             <DialogDescription>
-              Generate narration with a locally running AutoActor/VoxCPM2
-              service. The resulting WAV is added to this workspace as ordinary
+              Generate narration with the local VoxCPM2 runtime managed by Video Ware. The resulting WAV is added to this workspace as ordinary
               audio media.
             </DialogDescription>
           </DialogHeader>
@@ -279,12 +275,6 @@ export function GenerateVoiceoverDialog({
               />
             </div>
 
-            {runtimeBusy ? (
-              <p className="text-sm text-amber-600">
-                AutoActor is currently generating another voice-over. Try again
-                after it becomes available.
-              </p>
-            ) : null}
           </div>
 
           <DialogFooter>
@@ -349,8 +339,7 @@ export function GenerateVoiceoverDialog({
               {activeTask.status === 'running' ? (
                 <p className="flex items-center gap-2 text-muted-foreground">
                   <Loader2 className="h-4 w-4 animate-spin" />
-                  VoxCPM2 is generating audio. Exact percentage is not exposed
-                  by the current AutoActor API.
+                  The local VoxCPM2 runtime is generating audio. Exact percentage is not currently exposed.
                 </p>
               ) : null}
               {activeTask.status === 'success' ? (
