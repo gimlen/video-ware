@@ -39,8 +39,8 @@ export class AudioGenerationOrchestratorService {
 
     const fileName = `narration-${taskId}.wav`;
     const uploadFilter = this.pocketbaseService.getClient().filter(
-      'WorkspaceRef = {:workspaceId} && name = {:fileName}',
-      { workspaceId, fileName }
+      'WorkspaceRef = {:workspaceId} && UserRef = {:userId} && name = {:fileName}',
+      { workspaceId, userId, fileName }
     );
     let upload = await this.pocketbaseService.uploadMutator.getFirstByFilter(
       uploadFilter
