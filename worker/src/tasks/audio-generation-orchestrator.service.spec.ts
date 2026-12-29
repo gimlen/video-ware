@@ -101,7 +101,27 @@ describe('AudioGenerationOrchestratorService', () => {
       bytesUploaded: changes.bytesUploaded,
     }));
     storage.upload.mockResolvedValue(undefined);
-    localEngine.synthesize.mockResolvedValue(synthesis);
+    localEngine.synthesize.mockImplementation(async (
+      _taskId: string,
+      _payload: unknown,
+      referenceProvider?: () => Promise<{
+        mediaId: string;
+        sha256: string;
+      }>
+    ) => {
+      const reference = referenceProvider
+        ? await referenceProvider()
+        : undefined;
+      return {
+        ...synthesis,
+        ...(reference
+          ? {
+              referenceMediaId: reference.mediaId,
+              referenceSha256: reference.sha256,
+            }
+          : {}),
+      };
+    });
     service = new AudioGenerationOrchestratorService(
       pocketbase as unknown as PocketBaseService,
       storage as unknown as StorageService,
@@ -172,7 +192,7 @@ describe('AudioGenerationOrchestratorService', () => {
     expect(storage.upload).toHaveBeenCalledWith('uploads/workspace-1/upload-1/original.wav', synthesis.audio);
   });
 
-  it('loads a workspace-owned WAV/MP3 Media reference and passes its hash to VoxCPM2', async () => {
+  it('loads a workspace-owned WAV/MP3/FLAC Media reference and passes its hash to VoxCPM2', async () => {
     const referenceBytes = Buffer.from([0x66, 0x4c, 0x61, 0x43, 0, 0, 0, 0]);
     const referencePath = path.join(referenceDir, 'speaker-reference.flac');
     await writeFile(referencePath, referenceBytes);
@@ -223,12 +243,7 @@ describe('AudioGenerationOrchestratorService', () => {
     expect(localEngine.synthesize).toHaveBeenCalledWith(
       'task-tts-1',
       { ...payload, referenceMediaId: 'media-reference-1' },
-      expect.objectContaining({
-        mediaId: 'media-reference-1',
-        fileName: 'speaker-reference.flac',
-        mimeType: 'audio/flac',
-        sha256: expectedSha,
-      })
+      expect.any(Function)
     );
     expect(storage.cleanup).toHaveBeenCalledWith(referencePath);
     expect(result).toMatchObject({
