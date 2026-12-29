@@ -68,7 +68,7 @@ The versioned upstream TTS documentation lists VoxCPM2, voice design from a lead
 
 Positive: one application repository and one product lifecycle; no AutoActor checkout, service process, API token or runtime network dependency; Video Ware owns voice presets, journaling, retries and output storage; existing Task, Upload, Media and timeline remain authoritative.
 
-Trade-offs: initial provisioning requires Git, CMake, Visual Studio 2022 C++ tools, Vulkan SDK and network access to obtain the pinned assets; the model package is about 5 GB on disk; GPU memory, build compatibility, VoxCPM2 quality and runtime performance need owner-workstation validation; the current UI does not yet expose speaker-reference uploads.
+Trade-offs: initial provisioning requires Git, CMake, Visual Studio 2022 C++ tools, Vulkan SDK and network access to obtain the pinned assets; the model package is about 5 GB on disk; GPU memory, build compatibility, VoxCPM2 quality and runtime performance need owner-workstation validation; the current UI selects existing same-workspace WAV/MP3/FLAC Audio Media as a speaker reference; uploading a new reference directly from the narration dialog is not provided.
 
 ## Acceptance gates
 
