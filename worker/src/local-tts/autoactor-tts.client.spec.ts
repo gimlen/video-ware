@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createHash } from 'node:crypto';
-import { AutoActorTtsClient, inspectPcm16Mono48kWav } from './autoactor-tts.client';
+import {\n  AutoActorTtsClient,\n  AutoActorTtsClientError,\n  inspectPcm16Mono48kWav,\n} from './autoactor-tts.client';
 
 function pcm16Mono48kWav(): Buffer {
   const format = Buffer.alloc(16);
@@ -206,5 +206,90 @@ describe('AutoActorTtsClient', () => {
     expect(retried.requestId).toBe('task-tts-1');
     const body = JSON.parse(fetch.mock.calls[1][1].body);
     expect(body.request_id).toBe('task-tts-1');
+  });
+});
+
+
+describe('AutoActor HTTP retry classification', () => {
+  const config = {
+    get: vi.fn((key: string, fallback?: unknown) => {
+      const values: Record<string, unknown> = {
+        'autoActorTts.enabled': true,
+        'autoActorTts.baseUrl': 'http://127.0.0.1:8765',
+        'autoActorTts.timeoutMs': 5000,
+      };
+      return values[key] ?? fallback;
+    }),
+  };
+
+  it('marks a service-busy response retryable only when AutoActor opts in', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        new Response(JSON.stringify({ error: 'runtime busy' }), {
+          status: 503,
+          headers: {
+            'content-type': 'application/json',
+            'x-autoactor-retryable': 'true',
+            'retry-after': '60',
+          },
+        })
+      )
+    );
+    const client = new AutoActorTtsClient(config as any);
+
+    await expect(
+      client.synthesize({
+        requestId: 'task-tts-1',
+        text: 'Пример текста.',
+        voiceProfileId: 'voice-main',
+        seed: 11,
+      })
+    ).rejects.toMatchObject({
+      statusCode: 503,
+      retryable: true,
+    });
+  });
+
+  it('keeps permanent HTTP conflicts non-retryable', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        new Response(JSON.stringify({ error: 'request journal conflict' }), {
+          status: 409,
+          headers: { 'content-type': 'application/json' },
+        })
+      )
+    );
+    const client = new AutoActorTtsClient(config as any);
+
+    await expect(
+      client.synthesize({
+        requestId: 'task-tts-1',
+        text: 'Пример текста.',
+        voiceProfileId: 'voice-main',
+        seed: 11,
+      })
+    ).rejects.toMatchObject({
+      statusCode: 409,
+      retryable: false,
+    });
+  });
+
+  it('preserves unknown-outcome transport failures as retryable', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('socket timeout')));
+    const client = new AutoActorTtsClient(config as any);
+
+    await expect(
+      client.synthesize({
+        requestId: 'task-tts-1',
+        text: 'Пример текста.',
+        voiceProfileId: 'voice-main',
+        seed: 11,
+      })
+    ).rejects.toMatchObject({
+      statusCode: undefined,
+      retryable: true,
+    });
   });
 });
