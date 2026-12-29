@@ -256,6 +256,8 @@ export const TaskPayloadSchema = z.union([
     outputSettings: RenderTimelineConfigSchema,
     provider: z.string().optional(),
   }),
+  // GenerateSpeechPayload
+  GenerateSpeechPayloadSchema,
   // Generic fallback for unknown task types
   z.record(z.string(), z.unknown()),
 ]);
