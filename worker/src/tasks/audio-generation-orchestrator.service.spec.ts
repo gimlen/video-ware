@@ -12,7 +12,12 @@ describe('AudioGenerationOrchestratorService', () => {
     create: vi.fn(),
     update: vi.fn(),
   };
-  const pocketbase = { uploadMutator };
+  const pocketbase = {
+    uploadMutator,
+    getClient: () => ({
+      filter: (source: string, _bindings: Record<string, unknown>) => source,
+    }),
+  };
   const storage = { upload: vi.fn() };
   const autoActor = { synthesize: vi.fn() };
   const config = {
