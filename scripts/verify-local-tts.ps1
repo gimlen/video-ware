@@ -143,6 +143,7 @@ try {
 
     Write-ReportLine "Node.js: $nodeVersion"
     Write-ReportLine "Yarn: $yarnVersion"
+    Write-ReportLine 'Provisioning build and model download: NOT EXECUTED by this verification script'
     Write-ReportLine 'Managed llama-server / live VoxCPM2 synthesis: NOT STARTED'
     Write-ReportLine 'PocketBase, Redis and external services: NOT REQUIRED'
 
@@ -192,6 +193,11 @@ try {
 
     $formatPaths = @(
         'webapp/src/components/media/generate-voiceover-dialog.tsx',
+        'shared/src/index.ts',
+        'shared/src/local-tts/voice-presets.ts',
+        'worker/src/config/configuration.ts',
+        'worker/src/config/validation.schema.ts',
+        'webapp/src/app/api-next/local-tts/voices/route.ts',
         'webapp/src/components/media/generate-voiceover-dialog.test.tsx',
         'webapp/src/components/task/task-details.tsx',
         'webapp/src/components/task/task-details-generated-audio.test.tsx',
@@ -213,19 +219,25 @@ try {
         & $script:YarnExe prettier --check @formatPaths
     }) -and $allPassed
 
-    $allPassed = (Invoke-Check -Name 'PowerShell parser check' -Action {
-        $tokens = $null
-        $parseErrors = $null
-        [System.Management.Automation.Language.Parser]::ParseFile(
+    $allPassed = (Invoke-Check -Name 'PowerShell parser checks for verification and provisioning scripts' -Action {
+        $scriptPaths = @(
             (Join-Path $repoRoot 'scripts/verify-local-tts.ps1'),
-            [ref]$tokens,
-            [ref]$parseErrors
-        ) | Out-Null
-        if ($parseErrors.Count -gt 0) {
-            $parseErrors | ForEach-Object { Write-Output $_ }
-            throw 'PowerShell parser validation failed.'
+            (Join-Path $repoRoot 'scripts/provision-local-tts.ps1')
+        )
+        foreach ($scriptPath in $scriptPaths) {
+            $tokens = $null
+            $parseErrors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile(
+                $scriptPath,
+                [ref]$tokens,
+                [ref]$parseErrors
+            ) | Out-Null
+            if ($parseErrors.Count -gt 0) {
+                $parseErrors | ForEach-Object { Write-Output $_ }
+                throw "PowerShell parser validation failed for '$scriptPath'."
+            }
+            Write-Output ("PASS: " + [IO.Path]::GetFileName($scriptPath))
         }
-        Write-Output 'PASS: scripts/verify-local-tts.ps1'
     }) -and $allPassed
 
     $allPassed = (Invoke-Check -Name 'Git whitespace validation' -Action {
