@@ -215,8 +215,11 @@ describe('AudioGenerationOrchestratorService', () => {
     expect(storage.resolveFilePath).toHaveBeenCalledWith({
       storagePath: referenceUpload.externalPath,
       storageBackend: StorageBackendType.LOCAL,
-      recordId: referenceUpload.id,
+      recordId: expect.stringMatching(/^local-tts-reference-[0-9a-f-]{36}$/),
     });
+    expect(storage.resolveFilePath.mock.calls[0][0].recordId).not.toBe(
+      referenceUpload.id
+    );
     expect(localEngine.synthesize).toHaveBeenCalledWith(
       'task-tts-1',
       { ...payload, referenceMediaId: 'media-reference-1' },
