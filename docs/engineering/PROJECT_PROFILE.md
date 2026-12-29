@@ -24,6 +24,7 @@ Video Ware is a browser-based media editor with a Media library, multi-track tim
 | Shared contracts | `shared/`: Zod schemas, types, mutators, storage helpers |
 | Media storage | Existing local or S3 backends behind `StorageService` |
 | Render | Existing timeline render tasks and FFmpeg pipeline |
+| Web tests | Vitest with happy-dom, Testing Library and jest-dom; no Playwright configuration or E2E project is present in this branch |
 | Local TTS peer | Separate AutoActor service over HTTP; not vendored into this repository |
 
 Exact runtime versions for PocketBase, Redis, and FFmpeg depend on the deployment and are not asserted here.
@@ -80,6 +81,8 @@ yarn test
 ```
 
 `yarn precommit` runs the repository's broad precommit workflow, including formatting/linting and builds. Inspect its script before running; do not use mutating commands as read-only checks.
+
+Webapp component tests use Vitest and Testing Library. There is no configured Playwright browser-test project in this branch; browser-level E2E remains a separate future verification gate.
 
 ## Engineering playbook
 
