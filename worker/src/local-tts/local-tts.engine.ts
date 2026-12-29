@@ -331,36 +331,98 @@ function sameWavMetadata(a: WavMetadata, b: WavMetadata): boolean {
 }
 
 export function inspectLocalTtsWav(buffer: Buffer): WavMetadata {
-  if (buffer.length < 44 || buffer.toString('ascii', 0, 4) !== 'RIFF' || buffer.toString('ascii', 8, 12) !== 'WAVE') {
+  if (
+    buffer.length < 44 ||
+    buffer.toString('ascii', 0, 4) !== 'RIFF' ||
+    buffer.toString('ascii', 8, 12) !== 'WAVE'
+  ) {
     throw new LocalTtsEngineError('llama-server did not return a valid RIFF/WAVE file.');
   }
+
   const riffEnd = buffer.readUInt32LE(4) + 8;
-  if (riffEnd > buffer.length || riffEnd < 44) throw new LocalTtsEngineError('llama-server returned a truncated RIFF/WAVE file.');
+  if (riffEnd !== buffer.length || riffEnd < 44) {
+    throw new LocalTtsEngineError('llama-server returned a truncated or trailing-data RIFF/WAVE file.');
+  }
+
   let offset = 12;
   let sampleRateHz: number | undefined;
   let channels: number | undefined;
   let bitDepth: number | undefined;
   let audioFormat: number | undefined;
+  let byteRate: number | undefined;
+  let blockAlign: number | undefined;
   let dataBytes: number | undefined;
+  let sawFormat = false;
+  let sawData = false;
+
   while (offset + 8 <= riffEnd) {
     const chunkName = buffer.toString('ascii', offset, offset + 4);
     const chunkSize = buffer.readUInt32LE(offset + 4);
     const chunkStart = offset + 8;
     const chunkEnd = chunkStart + chunkSize;
-    if (chunkEnd > riffEnd) throw new LocalTtsEngineError('llama-server returned a truncated WAV chunk.');
+    if (chunkEnd > riffEnd) {
+      throw new LocalTtsEngineError('llama-server returned a truncated WAV chunk.');
+    }
+
     if (chunkName === 'fmt ') {
-      if (chunkSize < 16) throw new LocalTtsEngineError('llama-server returned an invalid WAV fmt chunk.');
+      if (sawFormat || chunkSize < 16) {
+        throw new LocalTtsEngineError('llama-server returned an invalid WAV fmt chunk.');
+      }
+      sawFormat = true;
       audioFormat = buffer.readUInt16LE(chunkStart);
       channels = buffer.readUInt16LE(chunkStart + 2);
       sampleRateHz = buffer.readUInt32LE(chunkStart + 4);
+      byteRate = buffer.readUInt32LE(chunkStart + 8);
+      blockAlign = buffer.readUInt16LE(chunkStart + 12);
       bitDepth = buffer.readUInt16LE(chunkStart + 14);
     } else if (chunkName === 'data') {
+      if (sawData) {
+        throw new LocalTtsEngineError('llama-server returned multiple WAV data chunks.');
+      }
+      sawData = true;
       dataBytes = chunkSize;
     }
+
     offset = chunkEnd + (chunkSize % 2);
+    if (offset > riffEnd) {
+      throw new LocalTtsEngineError('llama-server returned a WAV chunk without its required padding byte.');
+    }
   }
-  if (audioFormat !== 1 || channels !== 1 || sampleRateHz !== 48000 || bitDepth !== 16 || !dataBytes || dataBytes <= 0 || dataBytes % 2 !== 0) {
-    throw new LocalTtsEngineError('Generated WAV must be uncompressed PCM16 mono at 48000 Hz.');
+
+  if (offset !== riffEnd) {
+    throw new LocalTtsEngineError('llama-server returned an incomplete WAV chunk header.');
   }
-  return { durationSeconds: dataBytes / (sampleRateHz * channels * (bitDepth / 8)), sampleRateHz, channels, bitDepth };
+
+  const expectedBlockAlign =
+    channels !== undefined && bitDepth !== undefined
+      ? channels * (bitDepth / 8)
+      : undefined;
+  const expectedByteRate =
+    expectedBlockAlign !== undefined && sampleRateHz !== undefined
+      ? sampleRateHz * expectedBlockAlign
+      : undefined;
+
+  if (
+    audioFormat !== 1 ||
+    channels !== 1 ||
+    sampleRateHz !== 48000 ||
+    bitDepth !== 16 ||
+    blockAlign !== expectedBlockAlign ||
+    byteRate !== expectedByteRate ||
+    dataBytes === undefined ||
+    dataBytes <= 0 ||
+    expectedBlockAlign === undefined ||
+    dataBytes % expectedBlockAlign !== 0
+  ) {
+    throw new LocalTtsEngineError(
+      'Generated WAV must be uncompressed PCM16 mono at 48000 Hz with consistent block alignment and byte rate.'
+    );
+  }
+
+  return {
+    durationSeconds: dataBytes / (sampleRateHz * channels * (bitDepth / 8)),
+    sampleRateHz,
+    channels,
+    bitDepth,
+  };
 }
