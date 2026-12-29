@@ -79,7 +79,7 @@ export const validationSchema = Joi.object({
   AUTOACTOR_TTS_BASE_URL: Joi.string()
     .uri({ scheme: ['http', 'https'] })
     .optional(),
-  AUTOACTOR_TTS_API_TOKEN: Joi.string().min(16).optional(),
+  AUTOACTOR_TTS_API_TOKEN: Joi.string().allow('').min(16).optional(),
   AUTOACTOR_TTS_TIMEOUT_MS: Joi.string()
     .pattern(/^[1-9]\d*$/)
     .optional(),
