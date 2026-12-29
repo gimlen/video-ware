@@ -529,8 +529,14 @@ export class LocalTtsEngineService {
   private async readJournal(filePath: string): Promise<JournalRecord | undefined> {
     try {
       const value = JSON.parse(await readFile(filePath, 'utf8')) as JournalRecord;
-      if (value.version !== 1 || typeof value.fingerprint !== 'string' || !['running', 'unknown', 'failed', 'completed'].includes(value.state)) {
-        throw new Error('unsupported journal shape');
+      const expectedTaskId = path.basename(filePath, '.json');
+      if (
+        value.version !== 1 ||
+        value.taskId !== expectedTaskId ||
+        typeof value.fingerprint !== 'string' ||
+        !['running', 'unknown', 'failed', 'completed'].includes(value.state)
+      ) {
+        throw new Error('unsupported or mismatched journal identity');
       }
       return value;
     } catch (error) {
