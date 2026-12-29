@@ -1,0 +1,340 @@
+import { Injectable } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { LOCAL_TTS_VOICE_PRESETS, findLocalTtsVoicePreset, type GenerateSpeechPayload } from '@project/shared';
+import { createHash, randomUUID } from 'node:crypto';
+import { open, mkdir, readFile, rename, unlink, type FileHandle } from 'node:fs/promises';
+import * as path from 'node:path';
+import { LocalTtsEngineError } from './local-tts.errors';
+import { LocalTtsRuntimeService } from './local-tts.runtime';
+
+interface WavMetadata {
+  durationSeconds: number;
+  sampleRateHz: number;
+  channels: number;
+  bitDepth: number;
+}
+
+interface JournalRecord {
+  version: 1;
+  taskId: string;
+  fingerprint: string;
+  state: 'running' | 'unknown' | 'failed' | 'completed';
+  createdAt: string;
+  updatedAt: string;
+  engineCommit: string;
+  modelRevision: string;
+  error?: string;
+  audioSha256?: string;
+  metadata?: WavMetadata & { elapsedSeconds: number; rtf: number };
+}
+
+export interface LocalTtsSynthesisResult {
+  audio: Buffer;
+  audioSha256: string;
+  taskId: string;
+  voiceProfileId: string;
+  durationSeconds: number;
+  sampleRateHz: number;
+  channels: number;
+  bitDepth: number;
+  elapsedSeconds: number;
+  rtf: number;
+  adapter: string;
+  adapterVersion: string;
+  model: string;
+  modelRevision: string;
+  runtime: string;
+  runtimeRevision: string;
+  backend: string;
+}
+
+@Injectable()
+export class LocalTtsEngineService {
+  private readonly engineCommit = '7b923e60af99239b876f33c192b736623ab573cf';
+
+  constructor(
+    private readonly runtime: LocalTtsRuntimeService,
+    private readonly configService: ConfigService
+  ) {}
+
+  listProfiles() {
+    return LOCAL_TTS_VOICE_PRESETS.map(({ id, name, language }) => ({ id, name, language }));
+  }
+
+  async synthesize(taskId: string, payload: GenerateSpeechPayload): Promise<LocalTtsSynthesisResult> {
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(taskId)) {
+      throw new LocalTtsEngineError('Speech task ID is invalid.');
+    }
+    const preset = findLocalTtsVoicePreset(payload.voiceProfileId);
+    if (!preset) throw new LocalTtsEngineError('The selected Video Ware voice preset does not exist.');
+    const flowSteps = payload.generationParameters?.steps ?? payload.generationParameters?.timesteps;
+    if (flowSteps !== undefined && (flowSteps < 2 || flowSteps > 32)) {
+      throw new LocalTtsEngineError('VoxCPM2 flow_steps must be between 2 and 32.');
+    }
+
+    const dataDir = path.resolve(this.configService.get<string>('localTts.dataDir', './data/local-tts'));
+    const journalDir = path.join(dataDir, 'journal');
+    const artifactsDir = path.join(dataDir, 'artifacts');
+    await mkdir(journalDir, { recursive: true });
+    await mkdir(artifactsDir, { recursive: true });
+    const releaseLock = await this.acquireRuntimeLock(path.join(journalDir, '.synthesis.lock'));
+    try {
+      const journalPath = path.join(journalDir, taskId + '.json');
+      const artifactPath = path.join(artifactsDir, taskId + '.wav');
+      const modelRevision = this.configService.get<string>('localTts.modelRevision', 'unverified-local-model');
+      const fingerprint = this.fingerprint(payload, preset.description, modelRevision);
+      const existing = await this.readJournal(journalPath);
+      if (existing) {
+        if (existing.fingerprint !== fingerprint) {
+          throw new LocalTtsEngineError('This speech Task ID is already bound to different synthesis inputs. Create a new Task to change the request.');
+        }
+        if (existing.state !== 'completed') {
+          throw new LocalTtsEngineError('The previous synthesis outcome is ' + existing.state + '. Automatic regeneration is blocked; reconcile the local TTS journal before retrying.');
+        }
+        return await this.replayCompleted(existing, artifactPath, payload.voiceProfileId, modelRevision);
+      }
+
+      const baseUrl = await this.runtime.ensureReady();
+      const startedAt = Date.now();
+      const record: JournalRecord = {
+        version: 1,
+        taskId,
+        fingerprint,
+        state: 'running',
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+        engineCommit: this.engineCommit,
+        modelRevision,
+      };
+      await this.writeJournal(journalPath, record);
+
+      try {
+        const audio = await this.requestSpeech(baseUrl, payload, preset.description);
+        const metadata = inspectLocalTtsWav(audio);
+        const audioSha256 = createHash('sha256').update(audio).digest('hex').toUpperCase();
+        const elapsedSeconds = Math.max(0.001, (Date.now() - startedAt) / 1000);
+        const resultMetadata = { ...metadata, elapsedSeconds, rtf: metadata.durationSeconds / elapsedSeconds };
+        await this.writeBinaryAtomic(artifactPath, audio);
+        record.state = 'completed';
+        record.audioSha256 = audioSha256;
+        record.metadata = resultMetadata;
+        record.updatedAt = new Date().toISOString();
+        await this.writeJournal(journalPath, record);
+        return this.toResult(audio, audioSha256, taskId, payload.voiceProfileId, resultMetadata, modelRevision);
+      } catch (error) {
+        record.state = error instanceof LocalTtsEngineError && error.statusCode !== undefined && error.statusCode >= 400 && error.statusCode < 500 ? 'failed' : 'unknown';
+        record.error = (error instanceof Error ? error.message : String(error)).slice(0, 2000);
+        record.updatedAt = new Date().toISOString();
+        await this.writeJournal(journalPath, record);
+        if (error instanceof LocalTtsEngineError) throw error;
+        throw new LocalTtsEngineError('The local synthesis outcome is unknown. The Task journal was preserved and automatic regeneration is blocked.', undefined, false, { cause: error });
+      }
+    } finally {
+      await releaseLock();
+    }
+  }
+
+  private fingerprint(payload: GenerateSpeechPayload, voiceDescription: string, modelRevision: string): string {
+    const normalized = {
+      text: payload.text.trim(),
+      voiceProfileId: payload.voiceProfileId,
+      voiceDescription,
+      seed: payload.seed,
+      instruction: payload.instruction?.trim() || '',
+      generationParameters: payload.generationParameters || {},
+      engineCommit: this.engineCommit,
+      modelRevision,
+    };
+    return createHash('sha256').update(JSON.stringify(normalized)).digest('hex').toUpperCase();
+  }
+
+  private async requestSpeech(baseUrl: URL, payload: GenerateSpeechPayload, presetDescription: string): Promise<Buffer> {
+    const directions = [presetDescription, payload.instruction?.trim()].filter(Boolean).join(' ');
+    const body: Record<string, unknown> = {
+      input: '(' + directions + ')' + payload.text.trim(),
+      seed: payload.seed,
+      response_format: 'wav',
+      stream: false,
+    };
+    const params = payload.generationParameters;
+    const flowSteps = params?.steps ?? params?.timesteps;
+    if (flowSteps !== undefined) body.flow_steps = flowSteps;
+    if (params?.cfg !== undefined) body.cfg_scale = params.cfg;
+    if (params?.temperature !== undefined) body.temperature = params.temperature;
+
+    let response: Response;
+    try {
+      response = await fetch(new URL('/tts', baseUrl), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'audio/wav' },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(this.configService.get<number>('localTts.requestTimeoutMs', 900000)),
+      });
+    } catch (error) {
+      throw new LocalTtsEngineError('The worker lost contact with the managed TTS process after submitting the request. The outcome may be unknown.', undefined, false, { cause: error });
+    }
+    if (!response.ok) {
+      const details = (await response.text()).slice(0, 2000);
+      throw new LocalTtsEngineError('llama-server returned HTTP ' + response.status + ': ' + details, response.status);
+    }
+    const contentType = response.headers.get('content-type')?.split(';', 1)[0].trim().toLowerCase();
+    if (contentType !== 'audio/wav') throw new LocalTtsEngineError('llama-server returned an unexpected content type: ' + (contentType || 'missing') + '.');
+    return await this.readBoundedBody(response);
+  }
+
+  private async readBoundedBody(response: Response): Promise<Buffer> {
+    const maxBytes = this.configService.get<number>('localTts.maxAudioBytes', 536870912);
+    const contentLength = Number(response.headers.get('content-length'));
+    if (Number.isFinite(contentLength) && contentLength > maxBytes) throw new LocalTtsEngineError('Generated WAV exceeds the configured size limit.');
+    if (!response.body) throw new LocalTtsEngineError('llama-server returned an empty response body.');
+    const reader = response.body.getReader();
+    const chunks: Buffer[] = [];
+    let total = 0;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        const chunk = Buffer.from(value);
+        total += chunk.length;
+        if (total > maxBytes) {
+          await reader.cancel();
+          throw new LocalTtsEngineError('Generated WAV exceeds the configured size limit.');
+        }
+        chunks.push(chunk);
+      }
+    } finally {
+      reader.releaseLock();
+    }
+    if (total === 0) throw new LocalTtsEngineError('llama-server returned an empty WAV.');
+    return Buffer.concat(chunks, total);
+  }
+
+  private async acquireRuntimeLock(lockPath: string): Promise<() => Promise<void>> {
+    let handle: FileHandle | undefined;
+    try {
+      handle = await open(lockPath, 'wx', 0o600);
+      await handle.writeFile(JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString() }));
+      await handle.sync();
+    } catch (error) {
+      if (handle) {
+        await handle.close().catch(() => undefined);
+        await unlink(lockPath).catch(() => undefined);
+      }
+      if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
+        throw new LocalTtsEngineError('The local TTS runtime is busy or a previous worker left a lock that requires manual inspection.', 503, true);
+      }
+      throw new LocalTtsEngineError('Could not acquire the local TTS runtime lock: ' + (error instanceof Error ? error.message : String(error)));
+    }
+    return async () => {
+      await handle?.close().catch(() => undefined);
+      await unlink(lockPath).catch(() => undefined);
+    };
+  }
+
+  private async readJournal(filePath: string): Promise<JournalRecord | undefined> {
+    try {
+      const value = JSON.parse(await readFile(filePath, 'utf8')) as JournalRecord;
+      if (value.version !== 1 || typeof value.fingerprint !== 'string' || !['running', 'unknown', 'failed', 'completed'].includes(value.state)) {
+        throw new Error('unsupported journal shape');
+      }
+      return value;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+      throw new LocalTtsEngineError('The local TTS journal is unreadable or corrupt; automatic synthesis is blocked.', undefined, false, { cause: error });
+    }
+  }
+
+  private async writeJournal(filePath: string, record: JournalRecord): Promise<void> {
+    await this.writeAtomic(filePath, Buffer.from(JSON.stringify(record, null, 2), 'utf8'));
+  }
+
+  private async writeBinaryAtomic(filePath: string, data: Buffer): Promise<void> {
+    await this.writeAtomic(filePath, data);
+  }
+
+  private async writeAtomic(filePath: string, data: Buffer): Promise<void> {
+    const tempPath = filePath + '.' + process.pid + '.' + randomUUID() + '.tmp';
+    const handle = await open(tempPath, 'wx', 0o600);
+    try {
+      await handle.writeFile(data);
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
+    await rename(tempPath, filePath);
+  }
+
+  private async replayCompleted(record: JournalRecord, artifactPath: string, voiceProfileId: string, modelRevision: string): Promise<LocalTtsSynthesisResult> {
+    if (!record.audioSha256 || !record.metadata) throw new LocalTtsEngineError('The completed TTS journal has no verified artifact metadata.');
+    let audio: Buffer;
+    try {
+      audio = await readFile(artifactPath);
+    } catch (error) {
+      throw new LocalTtsEngineError('The completed TTS artifact is missing; automatic regeneration is blocked.', undefined, false, { cause: error });
+    }
+    const actualSha = createHash('sha256').update(audio).digest('hex').toUpperCase();
+    const wav = inspectLocalTtsWav(audio);
+    if (actualSha !== record.audioSha256 || !sameWavMetadata(wav, record.metadata)) {
+      throw new LocalTtsEngineError('The completed TTS artifact no longer matches its journal. Automatic regeneration is blocked.');
+    }
+    return this.toResult(audio, actualSha, record.taskId, voiceProfileId, record.metadata, modelRevision);
+  }
+
+  private toResult(audio: Buffer, audioSha256: string, taskId: string, voiceProfileId: string, metadata: WavMetadata & { elapsedSeconds: number; rtf: number }, modelRevision: string): LocalTtsSynthesisResult {
+    return {
+      audio, audioSha256, taskId, voiceProfileId,
+      durationSeconds: metadata.durationSeconds,
+      sampleRateHz: metadata.sampleRateHz,
+      channels: metadata.channels,
+      bitDepth: metadata.bitDepth,
+      elapsedSeconds: metadata.elapsedSeconds,
+      rtf: metadata.rtf,
+      adapter: 'llama.cpp',
+      adapterVersion: 'v1.2.0',
+      model: 'VoxCPM2',
+      modelRevision,
+      runtime: 'llama-server',
+      runtimeRevision: this.engineCommit,
+      backend: this.configService.get<string>('localTts.backend', 'unknown'),
+    };
+  }
+}
+
+function sameWavMetadata(a: WavMetadata, b: WavMetadata): boolean {
+  return a.sampleRateHz === b.sampleRateHz && a.channels === b.channels && a.bitDepth === b.bitDepth && Math.abs(a.durationSeconds - b.durationSeconds) <= 0.02;
+}
+
+export function inspectLocalTtsWav(buffer: Buffer): WavMetadata {
+  if (buffer.length < 44 || buffer.toString('ascii', 0, 4) !== 'RIFF' || buffer.toString('ascii', 8, 12) !== 'WAVE') {
+    throw new LocalTtsEngineError('llama-server did not return a valid RIFF/WAVE file.');
+  }
+  const riffEnd = buffer.readUInt32LE(4) + 8;
+  if (riffEnd > buffer.length || riffEnd < 44) throw new LocalTtsEngineError('llama-server returned a truncated RIFF/WAVE file.');
+  let offset = 12;
+  let sampleRateHz: number | undefined;
+  let channels: number | undefined;
+  let bitDepth: number | undefined;
+  let audioFormat: number | undefined;
+  let dataBytes: number | undefined;
+  while (offset + 8 <= riffEnd) {
+    const chunkName = buffer.toString('ascii', offset, offset + 4);
+    const chunkSize = buffer.readUInt32LE(offset + 4);
+    const chunkStart = offset + 8;
+    const chunkEnd = chunkStart + chunkSize;
+    if (chunkEnd > riffEnd) throw new LocalTtsEngineError('llama-server returned a truncated WAV chunk.');
+    if (chunkName === 'fmt ') {
+      if (chunkSize < 16) throw new LocalTtsEngineError('llama-server returned an invalid WAV fmt chunk.');
+      audioFormat = buffer.readUInt16LE(chunkStart);
+      channels = buffer.readUInt16LE(chunkStart + 2);
+      sampleRateHz = buffer.readUInt32LE(chunkStart + 4);
+      bitDepth = buffer.readUInt16LE(chunkStart + 14);
+    } else if (chunkName === 'data') {
+      dataBytes = chunkSize;
+    }
+    offset = chunkEnd + (chunkSize % 2);
+  }
+  if (audioFormat !== 1 || channels !== 1 || sampleRateHz !== 48000 || bitDepth !== 16 || !dataBytes || dataBytes <= 0 || dataBytes % 2 !== 0) {
+    throw new LocalTtsEngineError('Generated WAV must be uncompressed PCM16 mono at 48000 Hz.');
+  }
+  return { durationSeconds: dataBytes / (sampleRateHz * channels * (bitDepth / 8)), sampleRateHz, channels, bitDepth };
+}
