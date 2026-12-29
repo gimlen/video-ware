@@ -1,6 +1,7 @@
 [CmdletBinding()]
 param(
     [switch]$AllowNetworkBootstrap,
+    [string]$CMakePath,
     [string]$DataDir = $(if ($env:LOCAL_TTS_DATA_DIR) { $env:LOCAL_TTS_DATA_DIR } elseif ($env:WORKER_DATA_DIR) { Join-Path $env:WORKER_DATA_DIR 'local-tts' } else { Join-Path $PSScriptRoot '..\data\local-tts' }),
     [ValidateRange(1, 64)][int]$BuildJobs = [Math]::Max(1, [Environment]::ProcessorCount - 1)
 )
@@ -74,6 +75,48 @@ function Assert-RequiredCommand {
     $command = Get-Command $Name -ErrorAction SilentlyContinue
     if (-not $command) { throw "Required build tool '$Name' was not found on PATH." }
     return $command.Source
+}
+
+function Resolve-CMake {
+    param(
+        [string]$ExplicitPath,
+        [Parameter(Mandatory)][string]$VisualStudioPath
+    )
+
+    if (-not [string]::IsNullOrWhiteSpace($ExplicitPath)) {
+        if (Test-Path -LiteralPath $ExplicitPath -PathType Leaf) {
+            return [IO.Path]::GetFullPath($ExplicitPath)
+        }
+        $explicitCommand = Get-Command $ExplicitPath -ErrorAction SilentlyContinue
+        if ($explicitCommand) {
+            return $explicitCommand.Source
+        }
+        throw "The requested CMake executable '$ExplicitPath' was not found. Pass -CMakePath with a valid cmake.exe path."
+    }
+
+    $pathCommand = Get-Command cmake -ErrorAction SilentlyContinue
+    if ($pathCommand) {
+        return $pathCommand.Source
+    }
+
+    $candidates = @(
+        (Join-Path $VisualStudioPath 'Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe')
+    )
+    if (-not [string]::IsNullOrWhiteSpace($env:ProgramFiles)) {
+        $candidates += Join-Path $env:ProgramFiles 'CMake\\bin\\cmake.exe'
+    }
+    if (-not [string]::IsNullOrWhiteSpace(${env:ProgramFiles(x86)})) {
+        $candidates += Join-Path ${env:ProgramFiles(x86)} 'CMake\\bin\\cmake.exe'
+    }
+
+    foreach ($candidate in $candidates) {
+        if (Test-Path -LiteralPath $candidate -PathType Leaf) {
+            Write-Host "Using CMake discovered at: $candidate"
+            return $candidate
+        }
+    }
+
+    throw 'CMake was not found on PATH or in the selected Visual Studio installation. Install CMake, or pass -CMakePath with the full path to cmake.exe.'
 }
 
 function Assert-VulkanSdk {
@@ -343,18 +386,19 @@ try {
     }
     else {
         $gitExe = Assert-RequiredCommand -Name 'git'
-        $cmakeExe = Assert-RequiredCommand -Name 'cmake'
+        $vs = Assert-VisualStudio2022
+        $cmakeExe = Resolve-CMake -ExplicitPath $CMakePath -VisualStudioPath $vs
         $cmakeVersionText = (& $cmakeExe --version 2>&1 | Select-Object -First 1)
-        if ($LASTEXITCODE -ne 0 -or [string]$cmakeVersionText -notmatch 'cmake version (\d+\.\d+\.\d+)') {
-            throw 'Could not determine the installed CMake version.'
+        if ($LASTEXITCODE -ne 0 -or [string]$cmakeVersionText -notmatch 'cmake version (\\d+\\.\\d+\\.\\d+)') {
+            throw "Could not determine the CMake version from '$cmakeExe'."
         }
         $cmakeVersion = [version]$Matches[1]
         if ($cmakeVersion -lt [version]'3.22.1') {
             throw "CMake 3.22.1 or newer is required for the pinned llama.cpp Vulkan build; found $cmakeVersion."
         }
         $sdk = Assert-VulkanSdk
-        $vs = Assert-VisualStudio2022
         Write-Host "Visual Studio toolchain: $vs"
+        Write-Host "CMake: $cmakeExe"
         Write-Host "Vulkan SDK: $sdk"
         $sourceRoot = Join-Path $DataDir 'source'
         $sourcePath = Ensure-PinnedSource -SourceRoot $sourceRoot -GitExe $gitExe -AllowNetwork:$AllowNetworkBootstrap
