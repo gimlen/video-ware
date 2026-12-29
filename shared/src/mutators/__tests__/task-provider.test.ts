@@ -147,6 +147,30 @@ describe('TaskMutator full ingest fallback', () => {
     expect(create).not.toHaveBeenCalled();
   });
 
+  it('does not hide a newer failed attempt behind an older successful task', async () => {
+    const newerFailure = {
+      id: 'full-ingest-newer-failed',
+      sourceId: 'upload-1',
+      type: TaskType.FULL_INGEST,
+      status: TaskStatus.FAILED,
+    };
+    const olderSuccess = {
+      id: 'full-ingest-older-success',
+      sourceId: 'upload-1',
+      type: TaskType.FULL_INGEST,
+      status: TaskStatus.SUCCESS,
+    };
+    const { pb, create } = fakePb([newerFailure, olderSuccess]);
+    const result = await new TaskMutator(pb).ensureFullIngestTask(
+      'workspace-1', 'user-1', 'upload-1'
+    );
+    expect(result.created).toBe(true);
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({
+      sourceId: 'upload-1',
+      type: TaskType.FULL_INGEST,
+      status: TaskStatus.QUEUED,
+    }), expect.anything());
+  });
   it('creates a new full_ingest task when prior attempts failed or are absent', async () => {
     const failed = {
       id: 'full-ingest-failed',
