@@ -9,13 +9,14 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { LocalTtsEngineError } from './local-tts.errors';
 
 interface LocalTtsRuntimeManifest {
-  schemaVersion: 1;
+  schemaVersion: 2;
   engine: 'llama.cpp';
   version: 'v1.2.0';
   commit: string;
   backend: 'Vulkan';
   executable: string;
   executableSha256: string;
+  runtimeFiles: Record<string, string>;
   builtAtUtc: string;
 }
 
@@ -213,24 +214,87 @@ export class LocalTtsRuntimeService implements OnApplicationShutdown {
     const expectedVersion = this.configService.get<string>('localTts.engineVersion', 'v1.2.0');
     const expectedBackend = this.configService.get<string>('localTts.requiredBackend', 'Vulkan');
     if (
-      manifest.schemaVersion !== 1 ||
+      manifest.schemaVersion !== 2 ||
       manifest.engine !== 'llama.cpp' ||
       manifest.version !== expectedVersion ||
       manifest.commit !== expectedCommit ||
       manifest.backend !== expectedBackend ||
       manifest.executable !== path.basename(this.executablePath) ||
-      !/^[0-9a-f]{64}$/i.test(manifest.executableSha256)
+      !/^[0-9a-f]{64}$/i.test(manifest.executableSha256) ||
+      !manifest.runtimeFiles ||
+      typeof manifest.runtimeFiles !== 'object' ||
+      Array.isArray(manifest.runtimeFiles)
     ) {
       throw new LocalTtsEngineError('The provisioned llama-server manifest does not match the pinned Video Ware engine (v1.2.0, Vulkan, ' + expectedCommit + '). Re-run the provisioning script only after inspecting the existing runtime directory.');
     }
-    const [executableSha256, modelSha256, mmprojSha256] = await Promise.all([
-      this.sha256(this.executablePath),
+
+    const runtimeDir = path.dirname(this.executablePath);
+    const expectedRuntimeEntries = Object.entries(manifest.runtimeFiles).map(
+      ([relativePath, sha256]) => {
+        const normalized = relativePath.replace(/\\/g, '/');
+        if (
+          !normalized ||
+          normalized.startsWith('/') ||
+          /^[A-Za-z]:\\//.test(normalized) ||
+          normalized.split('/').some(segment => segment === '' || segment === '.' || segment === '..') ||
+          !/^[0-9a-f]{64}$/i.test(sha256)
+        ) {
+          throw new LocalTtsEngineError(
+            'The local TTS runtime manifest contains an invalid runtime file entry.'
+          );
+        }
+        return [normalized, sha256.toLowerCase()] as const;
+      }
+    );
+
+    const actualRuntimeEntries = await this.listRuntimeFiles(runtimeDir);
+    const actualEntrySet = new Set(
+      actualRuntimeEntries.map(filePath =>
+        path.relative(runtimeDir, filePath).replace(/\\/g, '/')
+      )
+    );
+    const expectedEntrySet = new Set(expectedRuntimeEntries.map(([relativePath]) => relativePath));
+    if (
+      actualEntrySet.size !== expectedEntrySet.size ||
+      [...actualEntrySet].some(relativePath => !expectedEntrySet.has(relativePath))
+    ) {
+      throw new LocalTtsEngineError(
+        'The local TTS runtime file set does not match runtime.manifest.json. The runtime may be incomplete, modified or contain unexpected files.'
+      );
+    }
+
+    const actualRuntimeHashes = await Promise.all(
+      actualRuntimeEntries.map(async filePath => [
+        path.relative(runtimeDir, filePath).replace(/\\/g, '/'),
+        await this.sha256(filePath),
+      ] as const)
+    );
+    const runtimeHashMap = new Map(actualRuntimeHashes);
+    for (const [relativePath, expectedSha256] of expectedRuntimeEntries) {
+      if (runtimeHashMap.get(relativePath) !== expectedSha256) {
+        throw new LocalTtsEngineError(
+          'The local TTS runtime file SHA-256 does not match runtime.manifest.json: ' +
+            relativePath
+        );
+      }
+    }
+
+    const executableRelativePath = path
+      .relative(runtimeDir, this.executablePath)
+      .replace(/\\/g, '/');
+    if (
+      executableRelativePath !== manifest.executable ||
+      runtimeHashMap.get(executableRelativePath) !== manifest.executableSha256.toLowerCase()
+    ) {
+      throw new LocalTtsEngineError(
+        'The llama-server executable SHA-256 does not match runtime.manifest.json. The runtime may be incomplete or modified.'
+      );
+    }
+
+    const [modelSha256, mmprojSha256] = await Promise.all([
       this.sha256(this.modelPath),
       this.sha256(this.mmprojPath),
     ]);
-    if (executableSha256 !== manifest.executableSha256.toLowerCase()) {
-      throw new LocalTtsEngineError('The llama-server executable SHA-256 does not match runtime.manifest.json. The runtime may be incomplete or modified.');
-    }
     const expectedModelSha256 = this.configService.get<string>('localTts.modelSha256');
     const expectedMmprojSha256 = this.configService.get<string>('localTts.mmprojSha256');
     if (!expectedModelSha256 || modelSha256 !== expectedModelSha256.toLowerCase()) {
@@ -240,6 +304,36 @@ export class LocalTtsRuntimeService implements OnApplicationShutdown {
       throw new LocalTtsEngineError('The VoxCPM2 mmproj SHA-256 does not match the pinned ggml-org/VoxCPM2-GGUF@7ea3060b0878d56dc14325b24daadd18de7a943c asset.');
     }
     this.runtimeBackend = manifest.backend;
+  }
+
+  private async listRuntimeFiles(runtimeDir: string): Promise<string[]> {
+    const files: string[] = [];
+    const visit = async (directory: string): Promise<void> => {
+      const entries = await fs.readdir(directory, { withFileTypes: true });
+      for (const entry of entries) {
+        const entryPath = path.join(directory, entry.name);
+        if (entry.isSymbolicLink()) {
+          throw new LocalTtsEngineError(
+            'The local TTS runtime contains an unsupported symbolic link: ' + entryPath
+          );
+        }
+        if (entry.isDirectory()) {
+          await visit(entryPath);
+          continue;
+        }
+        if (entry.isFile() && entry.name !== 'runtime.manifest.json') {
+          files.push(entryPath);
+          continue;
+        }
+        if (!entry.isFile()) {
+          throw new LocalTtsEngineError(
+            'The local TTS runtime contains an unsupported filesystem entry: ' + entryPath
+          );
+        }
+      }
+    };
+    await visit(runtimeDir);
+    return files.sort();
   }
 
   private async sha256(filePath: string): Promise<string> {
