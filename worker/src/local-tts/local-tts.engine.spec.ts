@@ -82,6 +82,23 @@ describe('LocalTtsEngineService', () => {
     });
   });
 
+  it('rejects a WAV whose byte rate does not match its PCM format', () => {
+    const invalid = Buffer.from(wav);
+    invalid.writeUInt32LE(1, 28);
+    expect(() => inspectLocalTtsWav(invalid)).toThrow('consistent block alignment and byte rate');
+  });
+
+  it('rejects a WAV whose block alignment does not match its channel and sample format', () => {
+    const invalid = Buffer.from(wav);
+    invalid.writeUInt16LE(4, 32);
+    expect(() => inspectLocalTtsWav(invalid)).toThrow('consistent block alignment and byte rate');
+  });
+
+  it('rejects trailing bytes outside the declared RIFF container', () => {
+    const invalid = Buffer.concat([wav, Buffer.from([0])]);
+    expect(() => inspectLocalTtsWav(invalid)).toThrow('truncated or trailing-data RIFF/WAVE');
+  });
+
   it('rejects a WAV with unsupported sample metadata', () => {
     const stereo = Buffer.from(wav);
     stereo.writeUInt16LE(2, 22);
