@@ -127,6 +127,31 @@ describe('AutoActorTtsClient', () => {
     );
   });
 
+  it('rejects a response that claims a different voice profile', async () => {
+    const audio = pcm16Mono48kWav();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        new Response(audio, {
+          status: 200,
+          headers: responseHeaders(audio, {
+            'x-autoactor-voice-profile-id': 'another-voice',
+          }),
+        })
+      )
+    );
+
+    const client = new AutoActorTtsClient(config as any);
+    await expect(
+      client.synthesize({
+        requestId: 'task-tts-1',
+        text: 'Пример текста.',
+        voiceProfileId: 'voice-main',
+        seed: 11,
+      })
+    ).rejects.toThrow('voice profile ID does not match');
+  });
+
   it('rejects a response with a mismatched WAV digest', async () => {
     const audio = pcm16Mono48kWav();
     vi.stubGlobal(
