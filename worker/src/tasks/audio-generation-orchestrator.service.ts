@@ -48,8 +48,11 @@ export class AudioGenerationOrchestratorService {
     // Resolve and validate a speaker reference before creating the output
     // Upload. The client supplies only a Media ID; no client-supplied path,
     // URL, MIME type or bytes are trusted by the worker.
-    const speakerReference = payload.referenceMediaId
-      ? await this.resolveSpeakerReference(workspaceId, payload.referenceMediaId)
+    // Defer reading a reference until the engine has checked its journal.
+    // A completed Task can replay its own WAV even if the source Media was later
+    // removed; only a genuinely new synthesis needs the original audio bytes.
+    const speakerReferenceProvider = payload.referenceMediaId
+      ? () => this.resolveSpeakerReference(workspaceId, payload.referenceMediaId!)
       : undefined;
 
     const fileName = `narration-${taskId}.wav`;
@@ -96,11 +99,13 @@ export class AudioGenerationOrchestratorService {
     // regenerated automatically under the same or a new ID.
     let synthesis: Awaited<ReturnType<LocalTtsEngineService['synthesize']>>;
     try {
-      synthesis = await this.localTtsEngine.synthesize(
-        taskId,
-        payload,
-        speakerReference
-      );
+      synthesis = speakerReferenceProvider
+        ? await this.localTtsEngine.synthesize(
+            taskId,
+            payload,
+            speakerReferenceProvider
+          )
+        : await this.localTtsEngine.synthesize(taskId, payload);
       if (synthesis.audio.length <= 0) {
         throw new LocalTtsEngineError('The local TTS engine returned an empty WAV artifact.');
       }
