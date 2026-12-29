@@ -220,6 +220,7 @@ function Ensure-Runtime {
             $existing.version -ne $script:EngineVersion -or
             $existing.commit -ne $script:EngineCommit -or
             $existing.backend -ne 'Vulkan' -or
+            $existing.executable -ne 'llama-server.exe' -or
             -not $existing.runtimeFiles
         ) {
             throw "Existing runtime '$runtimePath' is not the pinned Vulkan build manifest schema. It was not overwritten."
@@ -236,8 +237,10 @@ function Ensure-Runtime {
             $expectedHashes[$property.Name] = ([string]$property.Value).ToLowerInvariant()
         }
         $actualHashes = Get-RuntimeFileHashes -RuntimePath $runtimePath
-        if (($expectedHashes.Keys -join ([Environment]::NewLine)) -ne ($actualHashes.Keys -join ([Environment]::NewLine))) {
-            throw "Existing runtime file set differs from runtime.manifest.json. It was not replaced."
+        $missingFiles = @($expectedHashes.Keys | Where-Object { -not $actualHashes.Contains($_) })
+        $unexpectedFiles = @($actualHashes.Keys | Where-Object { -not $expectedHashes.Contains($_) })
+        if ($missingFiles.Count -gt 0 -or $unexpectedFiles.Count -gt 0) {
+            throw "Existing runtime file set differs from runtime.manifest.json. Missing: $($missingFiles -join ', '); unexpected: $($unexpectedFiles -join ', '). It was not replaced."
         }
         foreach ($key in $expectedHashes.Keys) {
             if ($actualHashes[$key] -ne $expectedHashes[$key]) {
