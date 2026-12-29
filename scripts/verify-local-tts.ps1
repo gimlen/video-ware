@@ -57,13 +57,13 @@ function Invoke-Check {
             Status = 'FAIL'
             Detail = $_.Exception.Message
         })
-        Write-ReportLine ("RESULT: FAIL — " + $_.Exception.Message)
+        Write-ReportLine ("RESULT: FAIL - " + $_.Exception.Message)
         return $false
     }
 }
 
 try {
-    Set-Content -LiteralPath $reportPath -Value "Video Ware local AutoActor TTS verification — $(Get-Date -Format o)" -Encoding UTF8
+    Set-Content -LiteralPath $reportPath -Value "Video Ware local AutoActor TTS verification - $(Get-Date -Format o)" -Encoding UTF8
 
     $branch = (& git branch --show-current).Trim()
     if ($LASTEXITCODE -ne 0) {
@@ -215,7 +215,7 @@ finally {
     Write-ReportLine ''
     Write-ReportLine '=== SUMMARY ==='
     $results | ForEach-Object {
-        Write-ReportLine ("{0}: {1} — {2}" -f $_.Status, $_.Name, $_.Detail)
+        Write-ReportLine ("{0}: {1} - {2}" -f $_.Status, $_.Name, $_.Detail)
     }
     Write-ReportLine ("OVERALL: " + $(if ($allPassed) { 'PASS' } else { 'FAIL' }))
     Write-ReportLine "REPORT: $reportPath"
