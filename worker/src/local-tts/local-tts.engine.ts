@@ -75,91 +75,200 @@ export class LocalTtsEngineService {
     return LOCAL_TTS_VOICE_PRESETS.map(({ id, name, language }) => ({ id, name, language }));
   }
 
-  async synthesize(taskId: string, payload: GenerateSpeechPayload, reference?: LocalTtsSpeakerReference): Promise<LocalTtsSynthesisResult> {
+  async synthesize(
+    taskId: string,
+    payload: GenerateSpeechPayload,
+    reference?: LocalTtsSpeakerReference | (() => Promise<LocalTtsSpeakerReference>)
+  ): Promise<LocalTtsSynthesisResult> {
     if (!/^[A-Za-z0-9_-]{1,64}$/.test(taskId)) {
       throw new LocalTtsEngineError('Speech task ID is invalid.');
     }
     const preset = findLocalTtsVoicePreset(payload.voiceProfileId);
-    if (!preset) throw new LocalTtsEngineError('The selected Video Ware voice preset does not exist.');
-    if (payload.referenceMediaId && !reference) {
-      throw new LocalTtsEngineError('The selected speaker reference could not be loaded from this workspace.');
-    }
-    if (reference && reference.mediaId !== payload.referenceMediaId) {
-      throw new LocalTtsEngineError('The loaded speaker reference does not match the narration Task payload.');
-    }
-    if (reference) {
-      if (
-        !/^[A-Za-z0-9_-]{1,64}$/.test(reference.mediaId) ||
-        !Buffer.isBuffer(reference.audio) ||
-        reference.audio.length === 0 ||
-        reference.audio.length > 32 * 1024 * 1024 ||
-        !(reference.durationSeconds > 0 && reference.durationSeconds <= 30) ||
-        !['audio/wav', 'audio/mpeg', 'audio/flac'].includes(reference.mimeType)
-      ) {
-        throw new LocalTtsEngineError('The speaker reference must be a WAV, MP3 or FLAC audio clip no longer than 30 seconds and 32 MiB.');
-      }
-      const actualReferenceSha256 = createHash('sha256')
-        .update(reference.audio)
-        .digest('hex')
-        .toUpperCase();
-      if (actualReferenceSha256 !== reference.sha256.toUpperCase()) {
-        throw new LocalTtsEngineError('The speaker reference SHA-256 does not match the validated audio bytes.');
-      }
-    }
-    const flowSteps = payload.generationParameters?.steps ?? payload.generationParameters?.timesteps;
-    if (flowSteps !== undefined && (flowSteps < 2 || flowSteps > 32)) {
-      throw new LocalTtsEngineError('VoxCPM2 flow_steps must be between 2 and 32.');
+    if (!preset) {
+      throw new LocalTtsEngineError('The selected Video Ware voice preset does not exist.');
     }
 
-    const dataDir = path.resolve(this.configService.get<string>('localTts.dataDir', './data/local-tts'));
+    const referenceProvider =
+      typeof reference === 'function' ? reference : undefined;
+    let resolvedReference =
+      typeof reference === 'function' ? undefined : reference;
+
+    if ((referenceProvider || resolvedReference) && !payload.referenceMediaId) {
+      throw new LocalTtsEngineError(
+        'A speaker reference was supplied without a referenceMediaId in the Task payload.'
+      );
+    }
+
+    const validateSpeakerReference = (
+      candidate?: LocalTtsSpeakerReference
+    ): void => {
+      if (payload.referenceMediaId && !candidate) {
+        throw new LocalTtsEngineError(
+          'The selected speaker reference could not be loaded from this workspace.'
+        );
+      }
+      if (!candidate) return;
+      if (
+        candidate.mediaId !== payload.referenceMediaId ||
+        !/^[A-Za-z0-9_-]{1,64}$/.test(candidate.mediaId)
+      ) {
+        throw new LocalTtsEngineError(
+          'The loaded speaker reference does not match the narration Task payload.'
+        );
+      }
+      if (
+        !Buffer.isBuffer(candidate.audio) ||
+        candidate.audio.length === 0 ||
+        candidate.audio.length > 32 * 1024 * 1024 ||
+        !(candidate.durationSeconds > 0 && candidate.durationSeconds <= 30) ||
+        !['audio/wav', 'audio/mpeg', 'audio/flac'].includes(candidate.mimeType) ||
+        !/^[A-Fa-f0-9]{64}$/.test(candidate.sha256)
+      ) {
+        throw new LocalTtsEngineError(
+          'The speaker reference must be a WAV, MP3 or FLAC audio clip no longer than 30 seconds and 32 MiB with a valid SHA-256.'
+        );
+      }
+      const actualReferenceSha256 = createHash('sha256')
+        .update(candidate.audio)
+        .digest('hex')
+        .toUpperCase();
+      if (actualReferenceSha256 !== candidate.sha256.toUpperCase()) {
+        throw new LocalTtsEngineError(
+          'The speaker reference SHA-256 does not match the validated audio bytes.'
+        );
+      }
+    };
+
+    if (resolvedReference) validateSpeakerReference(resolvedReference);
+
+    const flowSteps =
+      payload.generationParameters?.steps ??
+      payload.generationParameters?.timesteps;
+    if (flowSteps !== undefined && (flowSteps < 2 || flowSteps > 32)) {
+      throw new LocalTtsEngineError(
+        'VoxCPM2 flow_steps must be between 2 and 32.'
+      );
+    }
+
+    const dataDir = path.resolve(
+      this.configService.get<string>('localTts.dataDir', './data/local-tts')
+    );
     const journalDir = path.join(dataDir, 'journal');
     const artifactsDir = path.join(dataDir, 'artifacts');
     await mkdir(journalDir, { recursive: true });
     await mkdir(artifactsDir, { recursive: true });
-    const releaseLock = await this.acquireRuntimeLock(path.join(journalDir, '.synthesis.lock'));
+    const releaseLock = await this.acquireRuntimeLock(
+      path.join(journalDir, '.synthesis.lock')
+    );
     try {
       const journalPath = path.join(journalDir, taskId + '.json');
       const artifactPath = path.join(artifactsDir, taskId + '.wav');
-      const modelRevision = this.configService.get<string>('localTts.modelRevision', 'unverified-local-model');
-      const referenceSha256 = reference?.sha256.toUpperCase();
-      const fingerprint = this.fingerprint(
-        payload,
-        preset.description,
-        modelRevision,
-        reference?.mediaId,
-        referenceSha256
+      const modelRevision = this.configService.get<string>(
+        'localTts.modelRevision',
+        'unverified-local-model'
       );
       const existing = await this.readJournal(journalPath);
+
       if (!existing) {
         // A WAV without its journal cannot prove which request produced it.
         // Never overwrite or silently reuse such an orphaned artifact.
         try {
           await readFile(artifactPath);
-          throw new LocalTtsEngineError('An orphaned local TTS artifact exists without a journal entry. Reconcile it before creating another synthesis.');
+          throw new LocalTtsEngineError(
+            'An orphaned local TTS artifact exists without a journal entry. Reconcile it before creating another synthesis.'
+          );
         } catch (error) {
           if (error instanceof LocalTtsEngineError) throw error;
           if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
-            throw new LocalTtsEngineError('Could not inspect the existing local TTS artifact.', undefined, false, { cause: error });
+            throw new LocalTtsEngineError(
+              'Could not inspect the existing local TTS artifact.',
+              undefined,
+              false,
+              { cause: error }
+            );
           }
         }
       }
+
       if (existing) {
-        if (existing.engineCommit !== this.engineCommit || existing.modelRevision !== modelRevision) {
-          throw new LocalTtsEngineError('The completed Task journal belongs to a different engine/model revision. Reconcile or migrate it before replay.');
+        if (
+          existing.engineCommit !== this.engineCommit ||
+          existing.modelRevision !== modelRevision
+        ) {
+          throw new LocalTtsEngineError(
+            'The completed Task journal belongs to a different engine/model revision. Reconcile or migrate it before replay.'
+          );
         }
+
+        // A Task whose synthesis has already completed must replay the exact
+        // persisted WAV even if its source Media was later deleted or moved.
+        // The journal's reference identity/hash are authoritative for replay.
+        // A caller that already has the reference bytes may still provide them;
+        // in that case changed bytes deliberately conflict with the Task ID.
+        let fingerprintReferenceMediaId = resolvedReference?.mediaId;
+        let fingerprintReferenceSha256 = resolvedReference?.sha256.toUpperCase();
+        if (payload.referenceMediaId && !resolvedReference) {
+          if (
+            existing.referenceMediaId !== payload.referenceMediaId ||
+            !existing.referenceSha256 ||
+            !/^[A-Fa-f0-9]{64}$/.test(existing.referenceSha256)
+          ) {
+            throw new LocalTtsEngineError(
+              'This speech Task ID is already bound to different synthesis inputs. Create a new Task to change the request.'
+            );
+          }
+          fingerprintReferenceMediaId = existing.referenceMediaId;
+          fingerprintReferenceSha256 = existing.referenceSha256.toUpperCase();
+        }
+
+        const fingerprint = this.fingerprint(
+          payload,
+          preset.description,
+          modelRevision,
+          fingerprintReferenceMediaId,
+          fingerprintReferenceSha256
+        );
         if (existing.fingerprint !== fingerprint) {
-          throw new LocalTtsEngineError('This speech Task ID is already bound to different synthesis inputs. Create a new Task to change the request.');
+          throw new LocalTtsEngineError(
+            'This speech Task ID is already bound to different synthesis inputs. Create a new Task to change the request.'
+          );
         }
         if (existing.state !== 'completed') {
-          throw new LocalTtsEngineError('The previous synthesis outcome is ' + existing.state + '. Automatic regeneration is blocked; reconcile the local TTS journal before retrying.');
+          throw new LocalTtsEngineError(
+            'The previous synthesis outcome is ' +
+              existing.state +
+              '. Automatic regeneration is blocked; reconcile the local TTS journal before retrying.'
+          );
         }
-        return await this.replayCompleted(existing, artifactPath, payload.voiceProfileId, modelRevision);
+        return await this.replayCompleted(
+          existing,
+          artifactPath,
+          payload.voiceProfileId,
+          modelRevision
+        );
       }
+
+      // Resolve the workspace Media lazily, after journal lookup. A completed
+      // Task never needs to reopen its original reference; a new Task must.
+      if (referenceProvider) {
+        resolvedReference = await referenceProvider();
+      }
+      validateSpeakerReference(resolvedReference);
+      const referenceSha256 = resolvedReference?.sha256.toUpperCase();
+      const fingerprint = this.fingerprint(
+        payload,
+        preset.description,
+        modelRevision,
+        resolvedReference?.mediaId,
+        referenceSha256
+      );
 
       const baseUrl = await this.runtime.ensureReady();
       const backend = this.runtime.backend;
       if (!backend || backend === 'unknown') {
-        throw new LocalTtsEngineError('The local TTS runtime did not report its verified inference backend.');
+        throw new LocalTtsEngineError(
+          'The local TTS runtime did not report its verified inference backend.'
+        );
       }
       const startedAt = Date.now();
       const record: JournalRecord = {
@@ -171,9 +280,9 @@ export class LocalTtsEngineService {
         updatedAt: new Date().toISOString(),
         engineCommit: this.engineCommit,
         modelRevision,
-        ...(reference
+        ...(resolvedReference
           ? {
-              referenceMediaId: reference.mediaId,
+              referenceMediaId: resolvedReference.mediaId,
               referenceSha256,
             }
           : {}),
@@ -186,12 +295,22 @@ export class LocalTtsEngineService {
           baseUrl,
           payload,
           preset.description,
-          reference
+          resolvedReference
         );
         const metadata = inspectLocalTtsWav(audio);
-        const audioSha256 = createHash('sha256').update(audio).digest('hex').toUpperCase();
-        const elapsedSeconds = Math.max(0.001, (Date.now() - startedAt) / 1000);
-        const resultMetadata = { ...metadata, elapsedSeconds, rtf: metadata.durationSeconds / elapsedSeconds };
+        const audioSha256 = createHash('sha256')
+          .update(audio)
+          .digest('hex')
+          .toUpperCase();
+        const elapsedSeconds = Math.max(
+          0.001,
+          (Date.now() - startedAt) / 1000
+        );
+        const resultMetadata = {
+          ...metadata,
+          elapsedSeconds,
+          rtf: metadata.durationSeconds / elapsedSeconds,
+        };
         await this.writeBinaryAtomic(artifactPath, audio);
         record.state = 'completed';
         record.audioSha256 = audioSha256;
@@ -206,16 +325,29 @@ export class LocalTtsEngineService {
           resultMetadata,
           modelRevision,
           backend,
-          reference?.mediaId,
+          resolvedReference?.mediaId,
           referenceSha256
         );
       } catch (error) {
-        record.state = error instanceof LocalTtsEngineError && error.statusCode !== undefined && error.statusCode >= 400 && error.statusCode < 500 ? 'failed' : 'unknown';
-        record.error = (error instanceof Error ? error.message : String(error)).slice(0, 2000);
+        record.state =
+          error instanceof LocalTtsEngineError &&
+          error.statusCode !== undefined &&
+          error.statusCode >= 400 &&
+          error.statusCode < 500
+            ? 'failed'
+            : 'unknown';
+        record.error = (
+          error instanceof Error ? error.message : String(error)
+        ).slice(0, 2000);
         record.updatedAt = new Date().toISOString();
         await this.writeJournal(journalPath, record);
         if (error instanceof LocalTtsEngineError) throw error;
-        throw new LocalTtsEngineError('The local synthesis outcome is unknown. The Task journal was preserved and automatic regeneration is blocked.', undefined, false, { cause: error });
+        throw new LocalTtsEngineError(
+          'The local synthesis outcome is unknown. The Task journal was preserved and automatic regeneration is blocked.',
+          undefined,
+          false,
+          { cause: error }
+        );
       }
     } finally {
       await releaseLock();
