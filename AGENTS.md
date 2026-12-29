@@ -3,7 +3,7 @@
 ## Repository safety
 
 - The canonical development repository is `gimlen/video-ware`. The upstream `make-ware/video-ware` is reference-only; do not modify it. Do not use personal forks as a working base unless the owner explicitly directs it.
-- The active AutoActor integration branch is `feat/autoactor-local-tts`. Keep `main` unchanged. Do not merge PR #1, change the default branch, deploy, or close the integration branch without explicit owner authorization.
+- The active standalone local-TTS development branch is `feat/autoactor-local-tts`. Keep `main` unchanged. PR #1 remains a draft review surface; do not merge it, change the default branch, deploy, or close the branch without explicit owner authorization.
 - Never force-push, reset, clean, rewrite shared history, or overwrite owner data. Preserve existing local/runtime data and unknown artifacts.
 - Keep secrets out of source, logs, browser bundles, fixtures, PR text, and generated artifacts. Never expose the AutoActor bearer token to the webapp client.
 - Prefer local/free execution. Do not silently add paid/cloud dependencies or send project media to third-party services.
@@ -22,10 +22,11 @@ A GitHub connection does not imply access to the owner's local shell, browser se
 
 - Preserve Video Ware's existing product architecture: Next.js webapp, PocketBase records/hooks, shared schemas/mutators, NestJS worker, BullMQ/Redis, storage backends, Media model, timeline editor, and existing FFmpeg render path.
 - PocketBase Task/Upload/Media records and the existing queue/storage/timeline flow remain authoritative. Do not create a parallel task store, media catalog, storage layout, or timeline.
-- AutoActor is a separate proprietary local runtime. Integrate it only through the versioned `autoactor.tts.v1` HTTP contract. Do not copy AutoActor source into this AGPL-3.0-only repository or combine the projects' source trees.
-- The AutoActor token is server-side configuration only. The worker calls AutoActor; the browser reaches only the authenticated Next.js voice-catalog proxy.
-- Use the stable Video Ware Task ID as the AutoActor request ID on every retry. Never regenerate under a new ID when the outcome of an earlier request is unknown.
-- TTS HTTP API instances that share the same AutoActor output/journal directory are serialized by an OS-managed lock. This does not yet coordinate legacy UI/project generation entry points in separate processes; follow the current operational document and do not assume a broader lock guarantee.
+- Local TTS is a native Video Ware subsystem. Do not depend on the separate AutoActor application, its HTTP API, proprietary source, runtime journal, or installation.
+- The NestJS Worker owns TTS runtime discovery, child-process lifecycle, loopback-only engine access, readiness checks, timeout/termination, request journal, idempotency and locking. The browser must never call the engine directly.
+- Pin the llama.cpp engine revision and its model compatibility metadata. Preserve third-party license notices. Model weights and runtime binaries belong in Video Ware's configured data/runtime directories, not Git history.
+- Use the stable Video Ware Task ID as the local synthesis idempotency key on every retry. Never launch another synthesis merely because an earlier caller timed out or the worker restarted; reconcile the durable journal first.
+- Only one synthesis may use a runtime/model instance at a time unless the selected engine configuration explicitly supports and tests bounded concurrency.
 - Generated narration is ordinary audio Media. The current feature does not insert clips onto the timeline automatically, provide word-level alignment, or generate captions.
 
 ## Change and review discipline
