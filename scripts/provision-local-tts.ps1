@@ -51,8 +51,9 @@ function Get-Sha256 {
 function Get-RuntimeFileHashes {
     param([Parameter(Mandatory)][string]$RuntimePath)
     $hashes = [ordered]@{}
+    $manifestPath = Join-Path $RuntimePath 'runtime.manifest.json'
     $files = Get-ChildItem -LiteralPath $RuntimePath -File -Recurse |
-        Where-Object { $_.Name -ne 'runtime.manifest.json' } |
+        Where-Object { $_.FullName -ne $manifestPath } |
         Sort-Object -Property FullName
     foreach ($file in $files) {
         $relative = $file.FullName.Substring($RuntimePath.Length + 1).Replace('\', '/')
