@@ -50,7 +50,13 @@ describe('LocalTtsSpeechProcessor retry policy', () => {
   });
 
   it('stops retries for an unknown or conflicting synthesis journal', async () => {
-    orchestrator.generate.mockRejectedValue(new LocalTtsEngineError('previous synthesis outcome is unknown'));
+    orchestrator.generate.mockRejectedValue(new LocalTtsEngineError(
+      'previous synthesis outcome is unknown',
+      undefined,
+      false,
+      undefined,
+      true
+    ));
     await expect(processor.process(job)).rejects.toBeInstanceOf(UnrecoverableError);
   });
 
