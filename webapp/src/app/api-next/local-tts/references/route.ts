@@ -56,7 +56,13 @@ export async function GET(req: Request) {
       const extension = upload?.externalPath
         ? upload.externalPath.slice(upload.externalPath.lastIndexOf('.')).toLowerCase()
         : '';
-      if (!upload?.externalPath || !['.wav', '.mp3'].includes(extension)) {
+      if (
+        !upload?.externalPath ||
+        !['.wav', '.mp3'].includes(extension) ||
+        !Number.isFinite(media.duration) ||
+        media.duration <= 0 ||
+        media.duration > 30
+      ) {
         return [];
       }
       const name = media.label?.trim() || media.name?.trim() || upload.name;
