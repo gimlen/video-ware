@@ -3,7 +3,8 @@ export class LocalTtsEngineError extends Error {
     message: string,
     readonly statusCode?: number,
     readonly retryable = false,
-    options?: ErrorOptions
+    options?: ErrorOptions,
+    readonly outcomeUnknown = false
   ) {
     super(message, options);
     this.name = 'LocalTtsEngineError';
