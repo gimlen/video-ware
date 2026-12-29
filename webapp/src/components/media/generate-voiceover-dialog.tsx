@@ -39,6 +39,18 @@ interface VoiceCatalogResponse {
   profiles: VoiceProfileOption[];
 }
 
+interface VoiceReferenceOption {
+  id: string;
+  name: string;
+  durationSeconds: number;
+}
+
+interface VoiceReferencesResponse {
+  contract: 'video-ware.local-tts.references.v1';
+  workspaceId: string;
+  references: VoiceReferenceOption[];
+}
+
 interface GenerateVoiceoverDialogProps {
   workspaceId: string;
   userId: string;
@@ -51,6 +63,9 @@ export function GenerateVoiceoverDialog({
   const [open, setOpen] = useState(false);
   const [profiles, setProfiles] = useState<VoiceProfileOption[]>([]);
   const [profilesLoading, setProfilesLoading] = useState(false);
+  const [references, setReferences] = useState<VoiceReferenceOption[]>([]);
+  const [referencesLoading, setReferencesLoading] = useState(false);
+  const [referenceMediaId, setReferenceMediaId] = useState('none');
   const [text, setText] = useState('');
   const [voiceProfileId, setVoiceProfileId] = useState('');
   const [seed, setSeed] = useState('42');
@@ -68,64 +83,118 @@ export function GenerateVoiceoverDialog({
     if (!open) return;
 
     let cancelled = false;
-    const loadProfiles = async () => {
-      const token = pb.authStore.token;
-      if (!token) {
-        toast.error('Your session has expired. Sign in again.');
-        setOpen(false);
-        return;
-      }
+    const token = pb.authStore.token;
+    if (!token) {
+      toast.error('Your session has expired. Sign in again.');
+      setOpen(false);
+      return;
+    }
 
-      setProfilesLoading(true);
-      try {
-        const response = await fetch('/api-next/local-tts/voices', {
-          method: 'GET',
-          cache: 'no-store',
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        const body = (await response.json()) as
-          | VoiceCatalogResponse
-          | { error?: string };
-        if (!response.ok) {
-          throw new Error(
-            'error' in body && body.error
-              ? body.error
-              : `Voice catalog request failed (HTTP ${response.status}).`
-          );
-        }
-        if (
-          !('profiles' in body) ||
-          body.contract !== 'video-ware.local-tts.v1' ||
-          !Array.isArray(body.profiles)
-        ) {
-          throw new Error('The voice catalog response is invalid.');
-        }
-        if (cancelled) return;
-        setProfiles(body.profiles);
-        setVoiceProfileId(current =>
-          body.profiles.some(profile => profile.id === current)
-            ? current
-            : body.profiles[0]?.id ?? ''
+    const headers = { Authorization: `Bearer ${token}` };
+    const loadVoiceCatalog = async (): Promise<VoiceCatalogResponse> => {
+      const response = await fetch('/api-next/local-tts/voices', {
+        method: 'GET',
+        cache: 'no-store',
+        headers,
+      });
+      const body = (await response.json()) as
+        | VoiceCatalogResponse
+        | { error?: string };
+      if (!response.ok) {
+        throw new Error(
+          'error' in body && body.error
+            ? body.error
+            : `Voice catalog request failed (HTTP ${response.status}).`
         );
-        if (body.profiles.length === 0) {
-          toast.error('Video Ware has no local voice presets configured.');
-        }
-      } catch (error) {
-        if (!cancelled) {
-          toast.error(
-            error instanceof Error ? error.message : 'Failed to load voice profiles.'
-          );
-        }
-      } finally {
-        if (!cancelled) setProfilesLoading(false);
       }
+      if (
+        !('profiles' in body) ||
+        body.contract !== 'video-ware.local-tts.v1' ||
+        !Array.isArray(body.profiles)
+      ) {
+        throw new Error('The voice catalog response is invalid.');
+      }
+      return body;
     };
 
-    void loadProfiles();
+    const loadReferences = async (): Promise<VoiceReferencesResponse> => {
+      const query = new URLSearchParams({ workspaceId });
+      const response = await fetch(
+        `/api-next/local-tts/references?${query.toString()}`,
+        {
+          method: 'GET',
+          cache: 'no-store',
+          headers,
+        }
+      );
+      const body = (await response.json()) as
+        | VoiceReferencesResponse
+        | { error?: string };
+      if (!response.ok) {
+        throw new Error(
+          'error' in body && body.error
+            ? body.error
+            : `Workspace audio reference request failed (HTTP ${response.status}).`
+        );
+      }
+      if (
+        !('references' in body) ||
+        body.contract !== 'video-ware.local-tts.references.v1' ||
+        body.workspaceId !== workspaceId ||
+        !Array.isArray(body.references)
+      ) {
+        throw new Error('The workspace audio reference response is invalid.');
+      }
+      return body;
+    };
+
+    setProfilesLoading(true);
+    setReferencesLoading(true);
+    void Promise.allSettled([loadVoiceCatalog(), loadReferences()])
+      .then(([voiceResult, referenceResult]) => {
+        if (cancelled) return;
+
+        if (voiceResult.status === 'fulfilled') {
+          const loadedProfiles = voiceResult.value.profiles;
+          setProfiles(loadedProfiles);
+          setVoiceProfileId(current =>
+            loadedProfiles.some(profile => profile.id === current)
+              ? current
+              : loadedProfiles[0]?.id ?? ''
+          );
+          if (loadedProfiles.length === 0) {
+            toast.error('Video Ware has no local voice presets configured.');
+          }
+        } else {
+          toast.error(
+            voiceResult.reason instanceof Error
+              ? voiceResult.reason.message
+              : 'Failed to load voice profiles.'
+          );
+        }
+
+        if (referenceResult.status === 'fulfilled') {
+          setReferences(referenceResult.value.references);
+        } else {
+          setReferences([]);
+          toast.error(
+            referenceResult.reason instanceof Error
+              ? referenceResult.reason.message
+              : 'Failed to load workspace audio references.'
+          );
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setProfilesLoading(false);
+          setReferencesLoading(false);
+        }
+      });
+
     return () => {
       cancelled = true;
     };
-  }, [open]);
+  }, [open, workspaceId]);
 
   const parsedSeed = Number(seed);
   const canSubmit =
@@ -137,7 +206,8 @@ export function GenerateVoiceoverDialog({
     parsedSeed >= 0 &&
     instruction.length <= 2_000 &&
     !submitting &&
-    !profilesLoading;
+    !profilesLoading &&
+    !referencesLoading;
 
   const handleSubmit = async () => {
     if (!canSubmit) return;
@@ -149,6 +219,7 @@ export function GenerateVoiceoverDialog({
       ...(instruction.trim()
         ? { instruction: instruction.trim() }
         : {}),
+      ...(referenceMediaId !== 'none' ? { referenceMediaId } : {}),
     };
 
     setSubmitting(true);
@@ -164,6 +235,7 @@ export function GenerateVoiceoverDialog({
       setText('');
       setInstruction('');
       setSeed('42');
+      setReferenceMediaId('none');
     } catch (error) {
       toast.error(
         error instanceof Error ? error.message : 'Failed to create narration task.'
@@ -259,6 +331,43 @@ export function GenerateVoiceoverDialog({
                   disabled={submitting}
                 />
               </div>
+            </div>
+
+            <div className="space-y-2">
+              <label htmlFor="voiceover-reference" className="text-sm font-medium">
+                Speaker reference (optional)
+              </label>
+              <Select
+                value={referenceMediaId}
+                onValueChange={setReferenceMediaId}
+                disabled={referencesLoading || submitting}
+              >
+                <SelectTrigger id="voiceover-reference">
+                  <SelectValue
+                    placeholder={
+                      referencesLoading
+                        ? 'Loading workspace audio…'
+                        : 'Use the selected voice profile'
+                    }
+                  />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">
+                    No reference — use voice description
+                  </SelectItem>
+                  {references.map(reference => (
+                    <SelectItem key={reference.id} value={reference.id}>
+                      {reference.name} · {reference.durationSeconds.toFixed(1)}s
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <p className="text-xs text-muted-foreground">
+                Select an existing WAV or MP3 audio item from this workspace. The first 30 seconds are used as the speaker reference; the worker checks access and file bytes again before synthesis.
+                {references.length === 0 && !referencesLoading
+                  ? ' No eligible audio items are currently available.'
+                  : ''}
+              </p>
             </div>
 
             <div className="space-y-2">
