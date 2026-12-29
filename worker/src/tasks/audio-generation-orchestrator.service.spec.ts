@@ -112,6 +112,9 @@ describe('AudioGenerationOrchestratorService', () => {
         UserRef: 'user-1',
       })
     );
+    expect(uploadMutator.getFirstByFilter).toHaveBeenCalledWith(
+      'WorkspaceRef = {:workspaceId} && UserRef = {:userId} && name = {:fileName}'
+    );
     expect(storage.upload).toHaveBeenCalledWith(
       'uploads/workspace-1/upload-1/original.wav',
       synthesis.audio
