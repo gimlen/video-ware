@@ -2,16 +2,14 @@
 
 **Snapshot date:** 2026-12-29  
 **Canonical repository:** `gimlen/video-ware`  
-**Integration branch:** `feat/autoactor-local-tts`  
+**Standalone local-TTS branch:** `feat/autoactor-local-tts`  
 **Reference upstream:** `make-ware/video-ware` (read-only)
 
-This profile records the architecture observed in the repository. It is not a guarantee that every optional service is configured in a given local deployment.
+This profile distinguishes code that is present from behavior that has been verified on the owner's workstation. A source file or test file is not evidence that the associated feature has passed.
 
-## Product and scope
+## Product and stack
 
-Video Ware is a browser-based media editor with a Media library, multi-track timeline, background processing, and FFmpeg-based rendering. The standalone local-TTS feature adds voiceover generation as ordinary audio media using an inference engine managed by Video Ware. It does not replace the editor, create another timeline, automatically position narration clips, or provide word-level TTS alignment.
-
-## Repository and stack
+Video Ware is a browser-based media editor with a Media library, multi-track timeline, background processing, and FFmpeg-based rendering. The local voiceover feature creates ordinary audio media for the existing timeline; it does not create another editor, media catalogue or render pipeline.
 
 | Area | Observed implementation |
 |---|---|
@@ -20,81 +18,79 @@ Video Ware is a browser-based media editor with a Media library, multi-track tim
 | Web app | Next.js 16, React 19 |
 | Worker | NestJS 11, BullMQ 5 |
 | Queue backend | Redis |
-| Data/API | PocketBase, with tracked hooks under `pb/pb_hooks/` |
-| Shared contracts | `shared/`: Zod schemas, types, mutators, storage helpers |
-| Media storage | Existing local or S3 backends behind `StorageService` |
+| Data/API | PocketBase |
+| Shared contracts | `shared/`: Zod schemas, types, mutators and storage helpers |
+| Storage | Existing local or S3 backends behind `StorageService` |
 | Render | Existing timeline render tasks and FFmpeg pipeline |
-| Web tests | Vitest with happy-dom, Testing Library and jest-dom; no Playwright configuration or E2E project is present in this branch |
-| Local TTS engine | Pinned local llama.cpp runtime, supervised by the Video Ware Worker; no AutoActor service |
+| Tests | Vitest, happy-dom, Testing Library and jest-dom; no Playwright E2E project in this branch |
+| Local TTS | Video Ware-owned worker/runtime/journal, using pinned llama.cpp + VoxCPM2 assets |
 
-Exact runtime versions for PocketBase, Redis, and FFmpeg depend on the deployment and are not asserted here.
+## Data ownership and media flow
 
-## Data ownership and processing path
-
-- PocketBase `Tasks`, `Uploads`, and `Media` records are the application-visible state.
-- BullMQ jobs are worker execution records. The speech queue job ID is the stable PocketBase Task ID.
-- Upload file bytes live in the configured existing storage backend; `Uploads.externalPath` points to the object/path. Do not introduce a separate voiceover storage tree.
-- The tracked `pb/pb_hooks/hook-uploads-create.pb.js` handles both Upload create and update events. A transition into `uploaded` creates a `full_ingest` task only when `externalPath` exists and `bytesUploaded >= size`.
-- Narration Upload reuse is scoped by workspace, user, and deterministic task-derived name. Retrying the same task preserves an existing `PROCESSING` or `READY` status instead of moving a completed Upload backward.
-- `IngestOrchestratorService` handles `full_ingest`: it idempotently creates/reuses Media and fans out the existing process-upload and label-detection tasks.
-- The dialog follows the created task through the existing `useTaskDetails` PocketBase realtime hook and displays queued/running/success/failed/canceled stage information without inventing a generation percentage.
-- Task Details resolves the returned narration `uploadId` to a Media record by `UploadRef`, checks workspace ownership, and exposes the generated audio Media route once the ordinary ingest path has created it.
-- The workspace Tasks type filter includes `generate_speech` (`Generate Voice-over`).
-- The timeline and FFmpeg render flow remain the existing source of truth for editing and export.
+- PocketBase `Tasks`, `Uploads` and `Media` remain the application-visible source of truth.
+- BullMQ job identity for speech is the stable PocketBase Task ID.
+- Upload bytes remain in the configured existing storage backend; do not introduce a separate voiceover storage tree.
+- The existing Upload create/update hook transitions completed Uploads into the normal `full_ingest` path.
+- The existing ingest orchestrator creates/reuses Media and fans out the existing processing tasks.
+- Task Details resolves the returned narration `uploadId` to Media by UploadRef and checks workspace ownership.
+- The existing multi-track timeline and FFmpeg render flow remain the only editing/export path.
 
 ## Standalone local voiceover path
 
-1. Media page UI opens GenerateVoiceoverDialog.
-2. The UI loads Video Ware's own local voice catalogue/configuration API. No AutoActor URL or token is involved.
-3. The webapp creates a PocketBase Task of type generate_speech.
-4. The worker routes it to BullMQ SPEECH, with the Task ID as the stable job ID.
-5. The worker validates the request against Video Ware-owned voice presets and workspace-authorized reference media.
-6. A worker-owned runtime manager verifies the pinned local engine/model assets, starts or reuses the managed loopback-only inference process, and checks readiness.
-7. The worker persists an idempotency journal entry before synthesis, submits the request to its managed engine process, validates the completed WAV and records SHA-256/provenance.
-8. The orchestrator writes the WAV through the existing StorageService and finalizes an ordinary Upload.
-9. The Upload transition triggers the existing full_ingest path. Media is created/reused through the existing ingest code.
+1. Media page opens `GenerateVoiceoverDialog`.
+2. An authenticated Next.js route returns the Video Ware-owned voice-direction presets from shared code. It does not call another service.
+3. The webapp creates a PocketBase Task of type `generate_speech`.
+4. The Worker routes the Task to BullMQ `SPEECH` and validates Task/workspace/user identity.
+5. `LocalTtsEngineService` validates the selected preset and request, fingerprints the inputs and acquires the local exclusive-create lock.
+6. `LocalTtsRuntimeService` validates the pinned runtime manifest and model SHA-256 values, starts or reuses the loopback-only `llama-server` process, and checks `/health`.
+7. The worker sends the voice-design prompt to the local VoxCPM2 endpoint, validates RIFF/WAVE PCM16 mono 48 kHz, and records the output SHA-256/provenance in a local journal.
+8. The orchestrator stores the WAV through `StorageService` and finalizes an ordinary Upload.
+9. The existing Upload/full_ingest path creates/reuses normal audio Media.
 
-The engine process is an internal implementation detail supervised by Video Ware. Users do not install or launch a second application. Model and binary assets are provisioned into Video Ware's configured data directories and are not committed to Git. After provisioning, the generation path must work without network access.
-## Key constraints and risks
+## Pinned local runtime and assets
 
-- A retry must reuse the original PocketBase Task ID as the local synthesis idempotency key. A changed ID could duplicate generation after an uncertain worker outcome.
-- The worker journal must fingerprint normalized request inputs and record engine/model identity before launching synthesis. Replaying a completed entry must verify the stored WAV; an interrupted/unknown entry must be reconciled, not blindly regenerated.
-- TTS execution must be serialized per runtime/model unless bounded concurrency is explicitly supported and tested. A stale/unknown lock must fail closed; recovery must be explicit and auditable.
-- The managed engine process must bind only to loopback, be launched without a shell, have bounded logs/output/timeouts, and be terminated on shutdown/cancellation where supported.
-- The pinned llama.cpp TTS server supports WAV output and speaker-reference input. VoxCPM2 supports a leading natural-language voice description and speaker WAV reference. Engine capabilities and accepted parameters must be verified against the pinned version, not inferred from other model backends.
-- The selected engine and model files are third-party assets. Pin revisions and checksums, preserve license notices, and do not place weights or generated binaries in Git.
-- A generated WAV must pass structural and audio-metadata validation before storage. Normalize to the Video Ware ingest contract rather than assuming every model emits the same channel count or sample rate.
-- PocketBase Task completion and the appearance of an Audio Media record are separate lifecycle steps; verify the ordinary Upload hook and full-ingest result.
-- Word-level alignment, captions, diarization and automatic timeline placement remain out of scope until separate evidence/contracts exist.
-## Development commands
+- Engine: `llama.cpp v1.2.0`, upstream commit `7b923e60af99239b876f33c192b736623ab573cf`.
+- Backend: Windows x64 Vulkan for the initial provisioner.
+- Model repository: `ggml-org/VoxCPM2-GGUF`, revision `7ea3060`, Apache-2.0 per repository metadata.
+- Main model: `VoxCPM2-BF16.gguf`, SHA-256 `64443012f0818a4397af4834d0203414103f97b2f8d3508f34a77f750d796eb8`.
+- Matching mmproj: `mmproj-VoxCPM2-BF16.gguf`, SHA-256 `2d0be367461d11e12a8544487491936a8f1d61d70d5313bb25dd50a4693be2ee`.
+- `scripts/provision-local-tts.ps1` fetches the pinned source/model assets, builds the server with Vulkan, writes a runtime manifest and verifies both model hashes. It stores assets under Video Ware's configured data root, not in Git.
+- The worker validates the executable hash from `runtime.manifest.json` and the fixed model/mmproj hashes before process startup.
+- The build script has been authored but has not been run on the owner workstation. Windows/Vulkan compatibility, actual GPU use, memory use, audio format and output quality remain unverified.
+
+The user does not maintain or launch a second app/service. Initial provisioning downloads a pinned source/model package and builds the runtime as part of Video Ware's setup. After provisioning, the generation path is intended to run offline.
+
+## Reliability and security boundaries
+
+- The worker launches the engine with an argument array and `shell: false`; the engine listener binds to `127.0.0.1` only.
+- The stable Task ID is the local synthesis idempotency key. A deterministic fingerprint covers normalized text, voice preset, instruction, seed, parameters, engine revision and model revision.
+- A `running` journal record is written before synthesis. A matching completed request replays only when the stored artifact SHA and WAV metadata still match.
+- Changed payloads, corrupt journals, orphaned artifacts, missing completed artifacts and unknown/running outcomes fail closed; they must not trigger blind regeneration.
+- The lock is an exclusive-create file in the local data root. It coordinates workers sharing that directory but is not an OS advisory lock. A stale lock remains after an abrupt process death and requires manual inspection before removal.
+- Use a local filesystem for journal and lock paths; arbitrary network filesystem semantics are not assumed.
+- The current UI has four Video Ware-owned voice-direction presets. User-selectable speaker reference media, workspace-authorized reference upload and voice cloning from that UI are not implemented yet, although the pinned engine has a speaker-reference API.
+- The engine adapter currently requires PCM16 mono 48 kHz WAV. That output-format assumption is covered by tests as written but still needs a real VoxCPM2 run to verify.
+- Word-level timing/alignment, captions, diarization and automatic timeline placement remain out of scope.
+
+## Development and verification
 
 From repository root:
 
-```bash
+```powershell
 yarn install
 yarn setup
-yarn workspace @project/shared build
-yarn workspace @project/worker typecheck
-yarn workspace @project/worker test
-yarn workspace @project/worker build
-yarn typecheck
-yarn test
+.\scripts\verify-local-tts.ps1
+.\scripts\verify-local-tts.ps1 -FullSuite
 ```
 
-`yarn precommit` runs the repository's broad precommit workflow, including formatting/linting and builds. Inspect its script before running; do not use mutating commands as read-only checks.
+The verification script builds `@project/shared`, runs focused webapp/worker tests, runs TypeScript checks, checks formatting and parses both PowerShell scripts. It does not run provisioning, download model weights, start the live runtime or perform GPU synthesis.
 
-Webapp component tests use Vitest and Testing Library. There is no configured Playwright browser-test project in this branch; browser-level E2E remains a separate future verification gate. Owner-local checks are documented in [LOCAL_VERIFICATION.md](LOCAL_VERIFICATION.md) and run from `scripts/verify-local-tts.ps1` in each repository.
-
-## Engineering playbook
-
-The project selectively adopts the uploaded Universal AI Engineering Playbook snapshot. Its source hash, included workflows, deliberate exclusions, and maintenance policy are recorded in [PLAYBOOK_ADOPTION.md](PLAYBOOK_ADOPTION.md). The canonical detailed workflow is [AI_DEVELOPMENT_RULES.md](AI_DEVELOPMENT_RULES.md); it is not a second product architecture or a claim that repository skills auto-load.
+Do not record tests as passed until the owner returns the output tied to the exact feature HEAD. Owner-local runtime and product acceptance remain separate: provisioning, real VoxCPM2 synthesis, offline generation, Upload/full_ingest/Media, timeline preview, FFmpeg render and same-Task replay.
 
 ## Unknown or deployment-specific
 
-- Exact PocketBase/Redis/FFmpeg versions and whether the worker runs directly on Windows, WSL, or inside a container.
-- The storage backend and path configuration in the owner deployment.
-- The local AutoActor host address reachable from the worker process.
-- Whether the owner workstation's real VoxCPM2 runtime and reference catalogue are currently available to this branch.
+- Exact local `WORKER_DATA_DIR` / `LOCAL_TTS_DATA_DIR` and configured storage backend.
+- Presence and versions of Git, CMake, Visual Studio 2022 C++ tools and Vulkan SDK on the owner's Windows machine.
+- Whether the chosen BF16 model and Vulkan build fit the owner's GPU/system memory and produce the required WAV metadata.
+- Runtime load time, generation speed, voice quality and failure/recovery behavior under real GPU execution.
 - Full browser-to-export acceptance on the owner's live stack.
-
-These must be established from the target environment rather than inferred from repository source.
