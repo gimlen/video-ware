@@ -294,4 +294,30 @@ describe('AutoActor HTTP retry classification', () => {
       retryable: true,
     });
   });
+
+
+  it('does not retry HTTP 503 unless AutoActor explicitly marks it retryable', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        new Response(JSON.stringify({ error: 'runtime unavailable' }), {
+          status: 503,
+          headers: { 'content-type': 'application/json' },
+        })
+      )
+    );
+    const client = new AutoActorTtsClient(config as any);
+
+    await expect(
+      client.synthesize({
+        requestId: 'task-tts-1',
+        text: 'Пример текста.',
+        voiceProfileId: 'voice-main',
+        seed: 11,
+      })
+    ).rejects.toMatchObject({
+      statusCode: 503,
+      retryable: false,
+    });
+  });
 });
