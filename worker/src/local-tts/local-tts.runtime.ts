@@ -1,6 +1,6 @@
 import { Injectable, Logger, OnApplicationShutdown } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import * as fs from 'node:fs/promises';
 import { spawn, type ChildProcess } from 'node:child_process';
@@ -27,6 +27,9 @@ export class LocalTtsRuntimeService implements OnApplicationShutdown {
   private processError?: string;
   private logTail = '';
   private runtimeBackend = 'unknown';
+  private runtimeLockHandle?: import('node:fs/promises').FileHandle;
+  private runtimeLockPath?: string;
+  private runtimeLockToken?: string;
 
   constructor(private readonly configService: ConfigService) {}
 
@@ -71,6 +74,7 @@ export class LocalTtsRuntimeService implements OnApplicationShutdown {
       return this.baseUrl;
     }
     await this.verifyProvisionedAssets();
+    await this.acquireRuntimeOwnershipLock();
     const logDir = path.join(this.dataDir, 'logs');
     await fs.mkdir(logDir, { recursive: true });
     const logPath = path.join(logDir, 'llama-server.log');
@@ -89,23 +93,31 @@ export class LocalTtsRuntimeService implements OnApplicationShutdown {
     this.processError = undefined;
     this.logTail = '';
     this.logger.log('Starting the Video Ware-managed llama-server process.');
-    const child = spawn(this.executablePath, args, {
+    let child: ChildProcess;
+    try {
+      child = spawn(this.executablePath, args, {
       cwd: path.dirname(this.executablePath),
       windowsHide: true,
       shell: false,
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+    } catch (error) {
+      await this.releaseRuntimeOwnershipLock();
+      throw new LocalTtsEngineError('Could not launch the pinned llama-server executable: ' + (error instanceof Error ? error.message : String(error)), undefined, false, { cause: error });
+    }
     this.child = child;
     child.stdout?.on('data', (chunk: Buffer) => this.captureLog('stdout', chunk));
     child.stderr?.on('data', (chunk: Buffer) => this.captureLog('stderr', chunk));
     child.on('error', (error) => {
       this.processError = error.message;
       this.logger.error('llama-server process error: ' + error.message);
+      void this.releaseRuntimeOwnershipLock();
     });
     child.on('exit', (code, signal) => {
       this.processError = 'llama-server exited (code=' + code + ', signal=' + signal + ').';
       if (this.child === child) this.child = undefined;
       this.logger.warn(this.processError);
+      void this.releaseRuntimeOwnershipLock();
     });
     try {
       await this.waitForReady(child);
@@ -113,11 +125,57 @@ export class LocalTtsRuntimeService implements OnApplicationShutdown {
       return this.baseUrl;
     } catch (error) {
       await this.stopChild(child);
+      await this.releaseRuntimeOwnershipLock();
       const message = error instanceof Error ? error.message : String(error);
       throw new LocalTtsEngineError(message + this.logSuffix());
     }
   }
 
+  private async acquireRuntimeOwnershipLock(): Promise<void> {
+    const journalDir = path.join(this.dataDir, 'journal');
+    await fs.mkdir(journalDir, { recursive: true });
+    const lockPath = path.join(journalDir, '.runtime.lock');
+    const token = randomUUID();
+    let handle: import('node:fs/promises').FileHandle;
+    try {
+      handle = await fs.open(lockPath, 'wx', 0o600);
+      await handle.writeFile(JSON.stringify({ pid: process.pid, token, startedAt: new Date().toISOString() }));
+      await handle.sync();
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
+        let owner = 'owner metadata unavailable';
+        try { owner = await fs.readFile(lockPath, 'utf8'); } catch { /* preserve original lock error */ }
+        throw new LocalTtsEngineError(
+          'Another Worker process already owns the Video Ware local TTS runtime for this data directory, or a stale runtime lock requires inspection. Run only one Worker process per LOCAL_TTS_DATA_DIR. Inspect ' + lockPath + ' before any manual recovery. Lock details: ' + owner,
+          409,
+          false
+        );
+      }
+      throw new LocalTtsEngineError('Could not acquire the local TTS runtime ownership lock: ' + (error instanceof Error ? error.message : String(error)), undefined, false, { cause: error });
+    }
+    this.runtimeLockHandle = handle;
+    this.runtimeLockPath = lockPath;
+    this.runtimeLockToken = token;
+  }
+
+  private async releaseRuntimeOwnershipLock(): Promise<void> {
+    const handle = this.runtimeLockHandle;
+    const lockPath = this.runtimeLockPath;
+    const token = this.runtimeLockToken;
+    this.runtimeLockHandle = undefined;
+    this.runtimeLockPath = undefined;
+    this.runtimeLockToken = undefined;
+    if (handle) await handle.close().catch(() => undefined);
+    if (!lockPath || !token) return;
+    try {
+      const current = JSON.parse(await fs.readFile(lockPath, 'utf8')) as { token?: string };
+      if (current.token === token) await fs.unlink(lockPath);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+        this.logger.warn('Could not release local TTS runtime lock: ' + (error instanceof Error ? error.message : String(error)));
+      }
+    }
+  }
   private async verifyProvisionedAssets(): Promise<void> {
     await this.assertFile(this.executablePath, 'llama-server executable');
     await this.assertFile(this.modelPath, 'VoxCPM2 BF16 model');
@@ -221,7 +279,10 @@ export class LocalTtsRuntimeService implements OnApplicationShutdown {
   }
 
   private async stopChild(child: ChildProcess): Promise<void> {
-    if (child.exitCode !== null) return;
+    if (child.exitCode !== null) {
+      await this.releaseRuntimeOwnershipLock();
+      return;
+    }
     await new Promise<void>((resolve) => {
       const timer = setTimeout(() => {
         if (child.exitCode === null) child.kill('SIGKILL');
@@ -234,11 +295,15 @@ export class LocalTtsRuntimeService implements OnApplicationShutdown {
       child.kill('SIGTERM');
     });
     if (this.child === child) this.child = undefined;
+    await this.releaseRuntimeOwnershipLock();
   }
 
   async onApplicationShutdown(): Promise<void> {
     const child = this.child;
-    if (!child) return;
+    if (!child) {
+      await this.releaseRuntimeOwnershipLock();
+      return;
+    }
     this.logger.log('Stopping the Video Ware-managed llama-server process.');
     await this.stopChild(child);
   }
