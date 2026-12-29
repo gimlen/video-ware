@@ -197,7 +197,8 @@ function Ensure-Runtime {
             throw "Existing build directory '$buildPath' has no CMakeCache.txt. It was preserved; inspect it before retrying."
         }
         $cacheText = Get-Content -LiteralPath $cache -Raw
-        if ($cacheText -notmatch 'GGML_VULKAN:BOOL=ON' -or $cacheText -notmatch 'CMAKE_HOME_DIRECTORY:INTERNAL=' + [regex]::Escape($SourcePath)) {
+        $expectedSourceEntry = 'CMAKE_HOME_DIRECTORY:INTERNAL=' + [regex]::Escape($SourcePath)
+        if ($cacheText -notmatch 'GGML_VULKAN:BOOL=ON' -or $cacheText -notmatch $expectedSourceEntry) {
             throw "Existing build directory '$buildPath' does not match the pinned source/Vulkan configuration. It was not modified."
         }
     }
@@ -247,9 +248,10 @@ function Ensure-Runtime {
         builtAtUtc = [DateTime]::UtcNow.ToString('o')
         vulkanSdk = $VulkanSdk
     }
-    $manifest | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $stage 'runtime.manifest.json') -Encoding UTF8
+    $manifestJson = $manifest | ConvertTo-Json -Depth 4
+    [IO.File]::WriteAllText((Join-Path $stage 'runtime.manifest.json'), $manifestJson, [System.Text.UTF8Encoding]::new($false))
+    Copy-Item -LiteralPath (Join-Path $SourcePath 'LICENSE') -Destination (Join-Path $stage 'LLAMA-CPP-LICENSE.txt')
     Move-Item -LiteralPath $stage -Destination $runtimePath
-    Copy-Item -LiteralPath (Join-Path $SourcePath 'LICENSE') -Destination (Join-Path $runtimePath 'LLAMA-CPP-LICENSE.txt')
     return $runtimePath
 }
 
