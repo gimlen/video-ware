@@ -116,6 +116,24 @@ try {
 
     Write-ReportLine "Node.js: $nodeVersion"
     Write-ReportLine "Yarn: $yarnVersion"
+
+    $allPassed = (Invoke-Check -Name 'Standalone runtime dependency guard' -Action {
+        $forbidden = @(
+            'AUTOACTOR_TTS_',
+            'autoactor\\.tts\\.v1',
+            'autoactor-tts',
+            'AutoActor'
+        ) -join '|'
+        $matches = @(& git grep -n -I -E $forbidden -- worker webapp shared scripts 2>&1)
+        if ($LASTEXITCODE -eq 0) {
+            $matches | ForEach-Object { Write-Output ([string]$_) }
+            throw 'Standalone runtime code still contains an AutoActor dependency marker.'
+        }
+        if ($LASTEXITCODE -gt 1) {
+            throw "git grep failed with exit code $LASTEXITCODE."
+        }
+        Write-Output 'PASS: no AutoActor runtime dependency markers under worker/webapp/shared/scripts.'
+    }) -and $allPassed
     Write-ReportLine 'Provisioning build and model download: NOT EXECUTED by this verification script'
     Write-ReportLine 'Managed llama-server / live VoxCPM2 synthesis: NOT STARTED'
     Write-ReportLine 'No Git remote or second project is required by this verification script.'
