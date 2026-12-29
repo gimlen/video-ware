@@ -15,8 +15,9 @@ describe('local narration task filter', () => {
   });
 
   it('matches generate_speech when that type is selected', () => {
-    expect(taskTypeFilterPredicate(TaskType.GENERATE_SPEECH)(TaskType.GENERATE_SPEECH)).toBe(true);
-    expect(taskTypeFilterPredicate(TaskType.GENERATE_SPEECH)(TaskType.PROCESS_UPLOAD)).toBe(false);
+    const matchesSpeech = taskTypeFilterPredicate(TaskType.GENERATE_SPEECH);
+    expect(matchesSpeech(TaskType.GENERATE_SPEECH)).toBe(true);
+    expect(matchesSpeech(TaskType.PROCESS_UPLOAD)).toBe(false);
   });
 
   it('formats the speech task with a user-facing label', () => {
