@@ -69,44 +69,11 @@ try {
     if ($LASTEXITCODE -ne 0) {
         throw 'Cannot read the current Git branch.'
     }
-    if ($branch -ne 'feat/autoactor-local-tts') {
-        throw "Expected branch feat/autoactor-local-tts; current branch is '$branch'. No tests were started."
+    if ([string]::IsNullOrWhiteSpace($branch)) {
+        throw 'The checkout is in detached HEAD state. Run the verification from the intended working branch.'
     }
 
-    $remoteNames = @(& git remote)
-    if ($LASTEXITCODE -ne 0) {
-        throw 'Cannot enumerate configured Git remotes.'
-    }
-    $canonicalRemoteName = $null
-    $canonicalRemoteUrl = $null
-    foreach ($remoteName in $remoteNames) {
-        $remoteUrls = @(& git remote get-url --all $remoteName 2>$null)
-        if ($LASTEXITCODE -eq 0) {
-            foreach ($remoteUrl in $remoteUrls) {
-                $candidateUrl = ([string]$remoteUrl).Trim()
-                if ($candidateUrl -match '(^|[:/])gimlen/video-ware(\.git)?$') {
-                    $canonicalRemoteName = [string]$remoteName
-                    $canonicalRemoteUrl = $candidateUrl
-                    break
-                }
-            }
-        }
-        if ($null -ne $canonicalRemoteName) {
-            break
-        }
-    }
-    if ($null -eq $canonicalRemoteName) {
-        throw "No configured Git remote identifies gimlen/video-ware. Checked remotes: $($remoteNames -join ', '). No tests were started."
-    }
-
-    $head = (& git rev-parse HEAD).Trim()
-    if ($LASTEXITCODE -ne 0) {
-        throw 'Cannot read the current commit.'
-    }
-
-    Write-ReportLine "Repository: $repoRoot"
-    Write-ReportLine "Canonical remote: $canonicalRemoteName ($canonicalRemoteUrl)"
-    Write-ReportLine "Branch: $branch"
+        Write-ReportLine "Branch: $branch"
     Write-ReportLine "HEAD: $head"
     $dirty = @(& git status --short 2>&1)
     if ($dirty.Count -gt 0) {
@@ -145,6 +112,7 @@ try {
     Write-ReportLine "Yarn: $yarnVersion"
     Write-ReportLine 'Provisioning build and model download: NOT EXECUTED by this verification script'
     Write-ReportLine 'Managed llama-server / live VoxCPM2 synthesis: NOT STARTED'
+    Write-ReportLine 'No Git remote or second project is required by this verification script.'
     Write-ReportLine 'PocketBase, Redis and external services: NOT REQUIRED'
 
     $allPassed = (Invoke-Check -Name 'Build shared workspace contracts' -Action {
