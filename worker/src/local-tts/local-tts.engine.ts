@@ -84,6 +84,19 @@ export class LocalTtsEngineService {
       const modelRevision = this.configService.get<string>('localTts.modelRevision', 'unverified-local-model');
       const fingerprint = this.fingerprint(payload, preset.description, modelRevision);
       const existing = await this.readJournal(journalPath);
+      if (!existing) {
+        // A WAV without its journal cannot prove which request produced it.
+        // Never overwrite or silently reuse such an orphaned artifact.
+        try {
+          await readFile(artifactPath);
+          throw new LocalTtsEngineError('An orphaned local TTS artifact exists without a journal entry. Reconcile it before creating another synthesis.');
+        } catch (error) {
+          if (error instanceof LocalTtsEngineError) throw error;
+          if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+            throw new LocalTtsEngineError('Could not inspect the existing local TTS artifact.', undefined, false, { cause: error });
+          }
+        }
+      }
       if (existing) {
         if (existing.fingerprint !== fingerprint) {
           throw new LocalTtsEngineError('This speech Task ID is already bound to different synthesis inputs. Create a new Task to change the request.');
@@ -171,7 +184,7 @@ export class LocalTtsEngineService {
         signal: AbortSignal.timeout(this.configService.get<number>('localTts.requestTimeoutMs', 900000)),
       });
     } catch (error) {
-      throw new LocalTtsEngineError('The worker lost contact with the managed TTS process after submitting the request. The outcome may be unknown.', undefined, false, { cause: error });
+      throw new LocalTtsEngineError('The local synthesis outcome is unknown because the worker lost contact with the managed TTS process after submitting the request.', undefined, false, { cause: error });
     }
     if (!response.ok) {
       const details = (await response.text()).slice(0, 2000);
