@@ -126,6 +126,7 @@ export function GenerateVoiceoverDialog({
     text.trim().length > 0 &&
     text.length <= 20_000 &&
     voiceProfileId.length > 0 &&
+    seed.trim().length > 0 &&
     Number.isSafeInteger(parsedSeed) &&
     parsedSeed >= 0 &&
     instruction.length <= 2_000 &&
