@@ -140,6 +140,17 @@ export default () => {
         process.env.ENABLE_SPEAKER_TRANSCRIPTION === 'true',
     },
 
+    autoActorTts: {
+      enabled: process.env.AUTOACTOR_TTS_ENABLED === 'true',
+      baseUrl:
+        process.env.AUTOACTOR_TTS_BASE_URL || 'http://127.0.0.1:8765',
+      apiToken: process.env.AUTOACTOR_TTS_API_TOKEN,
+      // AutoActor's local VoxCPM2 CLI defaults to a 900-second runtime.
+      // Keep the HTTP deadline above that limit so a completed request can be
+      // replayed by request ID if the client loses its first response.
+      timeoutMs: parseMs(process.env.AUTOACTOR_TTS_TIMEOUT_MS, 1_000_000),
+    },
+
     elevenlabs: {
       apiKey: process.env.ELEVENLABS_API_KEY,
     },
