@@ -377,7 +377,7 @@ export function GenerateVoiceoverDialog({
                 </SelectContent>
               </Select>
               <p className="text-xs text-muted-foreground">
-                The reference sets speaker identity; the voice direction above is not applied while a reference is selected. Delivery instruction remains active. The first 30 seconds are used, and the worker checks workspace access and file bytes again before synthesis.
+                Select an existing WAV, MP3 or FLAC audio item from this workspace. The reference sets speaker identity; the voice direction above is not applied while it is selected. Delivery instruction remains active. The first 30 seconds are used, and the worker checks workspace access and file bytes again before synthesis.
                 {references.length === 0 && !referencesLoading
                   ? ' No eligible audio items are currently available.'
                   : ''}
