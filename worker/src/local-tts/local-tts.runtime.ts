@@ -287,13 +287,21 @@ export class LocalTtsRuntimeService implements OnApplicationShutdown {
       await this.releaseRuntimeOwnershipLock();
       return;
     }
-    await new Promise<void>((resolve) => {
-      const timer = setTimeout(() => {
+    await new Promise<void>((resolve, reject) => {
+      let forceKillTimer: NodeJS.Timeout | undefined;
+      const gracefulKillTimer = setTimeout(() => {
         if (child.exitCode === null) child.kill('SIGKILL');
-        resolve();
+        forceKillTimer = setTimeout(() => {
+          if (child.exitCode === null) {
+            reject(new LocalTtsEngineError(
+              'The llama-server process did not exit after SIGTERM/SIGKILL. The runtime ownership lock is retained to prevent a second process from binding the same port.'
+            ));
+          }
+        }, 2000);
       }, 5000);
       child.once('exit', () => {
-        clearTimeout(timer);
+        clearTimeout(gracefulKillTimer);
+        if (forceKillTimer) clearTimeout(forceKillTimer);
         resolve();
       });
       child.kill('SIGTERM');
