@@ -45,12 +45,10 @@ export class AudioGenerationOrchestratorService {
       throw new LocalTtsEngineError('generate_speech task is missing workspace or user context');
     }
 
-    // Resolve and validate a speaker reference before creating the output
-    // Upload. The client supplies only a Media ID; no client-supplied path,
-    // URL, MIME type or bytes are trusted by the worker.
-    // Defer reading a reference until the engine has checked its journal.
-    // A completed Task can replay its own WAV even if the source Media was later
-    // removed; only a genuinely new synthesis needs the original audio bytes.
+    // The client supplies only a Media ID; no client-supplied path, URL,
+    // MIME type or bytes are trusted by the worker. The engine receives a lazy
+    // resolver so it can replay a completed Task journal before reopening the
+    // reference Media; only a new synthesis needs the original audio bytes.
     const speakerReferenceProvider = payload.referenceMediaId
       ? () => this.resolveSpeakerReference(workspaceId, payload.referenceMediaId!)
       : undefined;
