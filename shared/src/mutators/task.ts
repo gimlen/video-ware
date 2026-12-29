@@ -5,6 +5,7 @@ import {
   type ProcessUploadPayload,
   type RenderTimelinePayload,
   type DetectLabelsPayload,
+  type GenerateSpeechPayload,
 } from '../types';
 import { ProcessingProvider, TaskStatus, TaskType } from '../enums';
 import type { TypedPocketBase } from '../types';
@@ -142,6 +143,28 @@ export class TaskMutator extends BaseMutator<Task, TaskInput> {
       WorkspaceRef: workspaceId,
       UserRef: userId,
       provider: asTaskRecordProvider(payload.provider),
+    });
+  }
+
+  /**
+   * Create a local speech-generation task. The worker stores the returned WAV
+   * as a normal Upload, which then enters the existing audio ingest pipeline.
+   */
+  async createGenerateSpeechTask(
+    workspaceId: string,
+    userId: string,
+    payload: GenerateSpeechPayload
+  ): Promise<Task> {
+    return this.create({
+      sourceType: 'Narration',
+      sourceId: `narration-${globalThis.crypto.randomUUID()}`,
+      type: TaskType.GENERATE_SPEECH,
+      status: TaskStatus.QUEUED,
+      progress: 1,
+      attempts: 1,
+      payload: payload as unknown as Record<string, unknown>,
+      WorkspaceRef: workspaceId,
+      UserRef: userId,
     });
   }
 
