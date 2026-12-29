@@ -42,7 +42,7 @@ Video Ware is a browser-based media editor with a Media library, multi-track tim
 3. The webapp creates a PocketBase Task of type `generate_speech`.
 4. The Worker routes the Task to BullMQ `SPEECH` and validates Task/workspace/user identity.
 5. `LocalTtsEngineService` validates the selected voice direction and request, fingerprints the inputs plus any reference Media ID/SHA-256 and acquires the local exclusive-create lock.
-6. `LocalTtsRuntimeService` validates the pinned runtime manifest and model SHA-256 values, starts or reuses the loopback-only `llama-server` process, checks `/health`, and verifies `/props.model_path` matches the model managed by this Worker.
+6. `LocalTtsRuntimeService` validates the pinned runtime manifest and model SHA-256 values, starts or reuses the loopback-only `llama-server` process, requires the child log to confirm its exact successful loopback bind, checks `/health`, and verifies `/props.model_path` matches the model managed by this Worker.
 7. The worker sends either a voice-design prompt or an existing same-workspace WAV/MP3/FLAC speaker reference as multipart `speaker_ref`. It validates RIFF/WAVE PCM16 mono 48 kHz and records the output SHA-256/provenance plus reference Media ID/SHA-256 in the local journal.
 8. The orchestrator stores the WAV through `StorageService` and finalizes an ordinary Upload.
 9. The existing Upload/full_ingest path creates/reuses normal audio Media.
