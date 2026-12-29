@@ -152,6 +152,14 @@ try {
         }
         Write-Output 'PASS: missing source/model assets cannot trigger network bootstrap without -AllowNetworkBootstrap.'
     }) -and $allPassed
+    $allPassed = (Invoke-Check -Name 'Managed runtime offline guard' -Action {
+        $runtimeScriptPath = Join-Path $repoRoot 'worker/src/local-tts/local-tts.runtime.ts'
+        $runtimeScript = Get-Content -LiteralPath $runtimeScriptPath -Raw
+        if ($runtimeScript -notmatch "'--offline'") {
+            throw 'Worker runtime does not force llama-server into offline mode.'
+        }
+        Write-Output 'PASS: managed llama-server is launched with --offline.'
+    }) -and $allPassed
     Write-ReportLine 'Provisioning build and model download: NOT EXECUTED by this verification script'
     Write-ReportLine 'Managed llama-server / live VoxCPM2 synthesis: NOT STARTED'
     Write-ReportLine 'No Git remote or second project is required by this verification script.'
