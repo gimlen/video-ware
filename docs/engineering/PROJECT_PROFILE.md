@@ -66,7 +66,9 @@ The user does not maintain or launch a second app/service. Initial provisioning 
 - The stable Task ID is the local synthesis idempotency key. A deterministic fingerprint covers normalized text, voice preset, instruction, seed, parameters, engine revision and model revision.
 - A `running` journal record is written before synthesis. A matching completed request replays only when the stored artifact SHA and WAV metadata still match.
 - Changed payloads, corrupt journals, orphaned artifacts, missing completed artifacts and unknown/running outcomes fail closed; they must not trigger blind regeneration.
-- The lock is an exclusive-create file in the local data root. It coordinates workers sharing that directory but is not an OS advisory lock. A stale lock remains after an abrupt process death and requires manual inspection before removal.
+- Exactly one Worker process may own a `LOCAL_TTS_DATA_DIR`; `journal/.runtime.lock` is held for the managed `llama-server` lifetime.
+- `journal/.synthesis.lock` serializes individual inference calls. Both use exclusive file creation, not OS advisory locks, and remain after an abrupt process death. Stale locks fail closed and require manual inspection before removal.
+- A runtime lock is released only after the managed child process exits; if termination cannot be confirmed, the lock is retained to avoid launching another server on the same port.
 - Use a local filesystem for journal and lock paths; arbitrary network filesystem semantics are not assumed.
 - The current UI has four Video Ware-owned voice-direction presets. User-selectable speaker reference media, workspace-authorized reference upload and voice cloning from that UI are not implemented yet, although the pinned engine has a speaker-reference API.
 - The engine adapter currently requires PCM16 mono 48 kHz WAV. That output-format assumption is covered by tests as written but still needs a real VoxCPM2 run to verify.
