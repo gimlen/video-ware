@@ -55,7 +55,7 @@ describe('GET /api-next/local-tts/references', () => {
     expect(mocks.getList).not.toHaveBeenCalled();
   });
 
-  it('lists only workspace audio references backed by WAV/MP3 Uploads and never exposes storage paths', async () => {
+  it('lists only eligible workspace WAV/MP3/FLAC references and never exposes storage paths', async () => {
     mocks.getList.mockResolvedValueOnce({
       items: [
         {
@@ -111,6 +111,19 @@ describe('GET /api-next/local-tts/references', () => {
           },
         },
         {
+          id: 'media-m4a-1',
+          name: 'audio.m4a',
+          label: 'Unsupported audio',
+          duration: 12,
+          mediaType: 'audio',
+          expand: {
+            UploadRef: {
+              name: 'audio.m4a',
+              externalPath: 'uploads/workspace-1/upload-m4a/original.m4a',
+            },
+          },
+        },
+        {
           id: 'media-long-1',
           name: 'long-sample.wav',
           label: 'Long sample',
@@ -141,6 +154,11 @@ describe('GET /api-next/local-tts/references', () => {
         {
           id: 'media-mp3-1',
           name: 'Narrator sample',
+          durationSeconds: 12,
+        },
+        {
+          id: 'media-flac-1',
+          name: 'Music',
           durationSeconds: 12,
         },
       ],
