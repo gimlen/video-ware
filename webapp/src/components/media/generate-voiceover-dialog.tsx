@@ -174,7 +174,14 @@ export function GenerateVoiceoverDialog({
         }
 
         if (referenceResult.status === 'fulfilled') {
-          setReferences(referenceResult.value.references);
+          const loadedReferences = referenceResult.value.references;
+          setReferences(loadedReferences);
+          setReferenceMediaId(current =>
+            current === 'none' ||
+            loadedReferences.some(reference => reference.id === current)
+              ? current
+              : 'none'
+          );
         } else {
           setReferences([]);
           toast.error(
@@ -207,7 +214,9 @@ export function GenerateVoiceoverDialog({
     instruction.length <= 2_000 &&
     !submitting &&
     !profilesLoading &&
-    !referencesLoading;
+    !referencesLoading &&
+    (referenceMediaId === 'none' ||
+      references.some(reference => reference.id === referenceMediaId));
 
   const handleSubmit = async () => {
     if (!canSubmit) return;
@@ -292,12 +301,17 @@ export function GenerateVoiceoverDialog({
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-2">
                 <label htmlFor="voiceover-profile" className="text-sm font-medium">
-                  Voice profile
+                  Voice direction
                 </label>
                 <Select
                   value={voiceProfileId}
                   onValueChange={setVoiceProfileId}
-                  disabled={profilesLoading || profiles.length === 0 || submitting}
+                  disabled={
+                    profilesLoading ||
+                    profiles.length === 0 ||
+                    submitting ||
+                    referenceMediaId !== 'none'
+                  }
                 >
                   <SelectTrigger id="voiceover-profile">
                     <SelectValue
@@ -363,7 +377,7 @@ export function GenerateVoiceoverDialog({
                 </SelectContent>
               </Select>
               <p className="text-xs text-muted-foreground">
-                Select an existing WAV or MP3 audio item from this workspace. The first 30 seconds are used as the speaker reference; the worker checks access and file bytes again before synthesis.
+                The reference sets speaker identity; the voice direction above is not applied while a reference is selected. Delivery instruction remains active. The first 30 seconds are used, and the worker checks workspace access and file bytes again before synthesis.
                 {references.length === 0 && !referencesLoading
                   ? ' No eligible audio items are currently available.'
                   : ''}
