@@ -151,6 +151,10 @@ try {
         & $script:YarnExe workspace '@project/shared' build
     }) -and $allPassed
 
+    $allPassed = (Invoke-Check -Name 'Focused shared TaskMutator full-ingest fallback test' -Action {
+        & $script:YarnExe workspace '@project/shared' test 'src/mutators/__tests__/task-provider.test.ts'
+    }) -and $allPassed
+
     $webappTests = @(
         'src/components/media/generate-voiceover-dialog.test.tsx',
         'src/components/task/task-details-generated-audio.test.tsx',
@@ -194,7 +198,12 @@ try {
     $formatPaths = @(
         'webapp/src/components/media/generate-voiceover-dialog.tsx',
         'shared/src/index.ts',
+        'shared/src/enums.ts',
+        'shared/src/types/metadata.ts',
+        'shared/src/schema/task.ts',
         'shared/src/local-tts/voice-presets.ts',
+        'shared/src/mutators/task.ts',
+        'shared/src/mutators/__tests__/task-provider.test.ts',
         'worker/src/config/configuration.ts',
         'worker/src/config/validation.schema.ts',
         'webapp/src/app/api-next/local-tts/voices/route.ts',
