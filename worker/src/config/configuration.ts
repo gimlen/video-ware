@@ -1,3 +1,4 @@
+import * as path from 'node:path';
 /**
  * Parse Redis URL into connection parameters
  * Supports formats:
@@ -140,15 +141,51 @@ export default () => {
         process.env.ENABLE_SPEAKER_TRANSCRIPTION === 'true',
     },
 
-    autoActorTts: {
-      enabled: process.env.AUTOACTOR_TTS_ENABLED === 'true',
-      baseUrl:
-        process.env.AUTOACTOR_TTS_BASE_URL || 'http://127.0.0.1:8765',
-      apiToken: process.env.AUTOACTOR_TTS_API_TOKEN,
-      // AutoActor's local VoxCPM2 CLI defaults to a 900-second runtime.
-      // Keep the HTTP deadline above that limit so a completed request can be
-      // replayed by request ID if the client loses its first response.
-      timeoutMs: parseMs(process.env.AUTOACTOR_TTS_TIMEOUT_MS, 1_000_000),
+    localTts: {
+      enabled: process.env.LOCAL_TTS_ENABLED !== 'false',
+      dataDir: path.resolve(
+        process.env.LOCAL_TTS_DATA_DIR ||
+          path.join(process.env.WORKER_DATA_DIR || './data', 'local-tts')
+      ),
+      executablePath:
+        process.env.LOCAL_TTS_EXECUTABLE_PATH ||
+        path.join(
+          path.resolve(
+            process.env.LOCAL_TTS_DATA_DIR ||
+              path.join(process.env.WORKER_DATA_DIR || './data', 'local-tts')
+          ),
+          'runtime',
+          process.platform === 'win32' ? 'llama-server.exe' : 'llama-server'
+        ),
+      modelPath:
+        process.env.LOCAL_TTS_MODEL_PATH ||
+        path.join(
+          path.resolve(
+            process.env.LOCAL_TTS_DATA_DIR ||
+              path.join(process.env.WORKER_DATA_DIR || './data', 'local-tts')
+          ),
+          'models',
+          'VoxCPM2.gguf'
+        ),
+      mmprojPath:
+        process.env.LOCAL_TTS_MMPROJ_PATH ||
+        path.join(
+          path.resolve(
+            process.env.LOCAL_TTS_DATA_DIR ||
+              path.join(process.env.WORKER_DATA_DIR || './data', 'local-tts')
+          ),
+          'models',
+          'mmproj-VoxCPM2.gguf'
+        ),
+      port: parseMs(process.env.LOCAL_TTS_PORT, 38881),
+      gpuLayers: parseMs(process.env.LOCAL_TTS_GPU_LAYERS, 99),
+      startupTimeoutMs: parseMs(process.env.LOCAL_TTS_STARTUP_TIMEOUT_MS, 180000),
+      requestTimeoutMs: parseMs(process.env.LOCAL_TTS_REQUEST_TIMEOUT_MS, 900000),
+      maxAudioBytes: parseMs(process.env.LOCAL_TTS_MAX_AUDIO_BYTES, 536870912),
+      modelRevision: process.env.LOCAL_TTS_MODEL_REVISION || 'unverified-local-model',
+      engineVersion: 'v1.2.0',
+      engineCommit: '7b923e60af99239b876f33c192b736623ab573cf',
+      backend: process.env.LOCAL_TTS_BACKEND || 'unknown',
     },
 
     elevenlabs: {
