@@ -177,6 +177,31 @@ const LabelsDetectionConfigSchema = z
   })
   .passthrough();
 
+// Local narration synthesis request. Keep this provider-neutral: the worker
+// owns the transport contract, while AutoActor remains an independently
+// installed local runtime.
+export const GenerateSpeechPayloadSchema = z
+  .object({
+    text: z.string().trim().min(1).max(20_000),
+    voiceProfileId: z.string().min(1).max(128),
+    seed: z.number().int().min(0),
+    instruction: z.string().max(2_000).optional(),
+    generationParameters: z
+      .object({
+        steps: z.number().int().positive().optional(),
+        timesteps: z.number().int().positive().optional(),
+        cfg: z.number().positive().optional(),
+        temperature: z.number().positive().optional(),
+      })
+      .strict()
+      .optional(),
+  })
+  .strict();
+
+export type GenerateSpeechPayload = z.infer<
+  typeof GenerateSpeechPayloadSchema
+>;
+
 // Task payload schemas (union based on task type)
 export const TaskPayloadSchema = z.union([
   // ProcessUploadPayload
