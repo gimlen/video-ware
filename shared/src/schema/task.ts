@@ -61,8 +61,10 @@ export const TaskInputSchema = z.object({
     TaskType.DERIVE_CLIPS,
     TaskType.DETECT_LABELS,
     TaskType.RENDER_TIMELINE,
+    TaskType.FULL_INGEST,
     TaskType.CLEANUP,
     TaskType.INGEST_BACKFILL,
+    TaskType.GENERATE_SPEECH,
   ]),
   status: z
     .enum([

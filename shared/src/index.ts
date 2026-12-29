@@ -13,3 +13,5 @@ export * from './mutator.js';
 
 // Export job types
 export * from './jobs/index.js';
+
+export * from './local-tts/voice-presets.js';

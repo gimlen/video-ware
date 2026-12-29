@@ -16,6 +16,7 @@ import { SharedModule } from '../shared/shared.module';
       { name: QUEUE_NAMES.TRANSCODE },
       { name: QUEUE_NAMES.INTELLIGENCE },
       { name: QUEUE_NAMES.RENDER },
+      { name: QUEUE_NAMES.SPEECH },
       { name: QUEUE_NAMES.LABELS }
     ),
   ],

@@ -127,6 +127,9 @@ export enum TaskType {
   FULL_INGEST = 'full_ingest',
   CLEANUP = 'cleanup',
   INGEST_BACKFILL = 'ingest_backfill',
+  // Video Ware-managed local VoxCPM2 voiceover. Runs as a normal BullMQ
+  // SPEECH job and finalizes the WAV through the existing Upload pipeline.
+  GENERATE_SPEECH = 'generate_speech',
 }
 
 /**

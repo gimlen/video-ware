@@ -5,6 +5,7 @@ import {
   type ProcessUploadPayload,
   type RenderTimelinePayload,
   type DetectLabelsPayload,
+  type GenerateSpeechPayload,
 } from '../types';
 import { ProcessingProvider, TaskStatus, TaskType } from '../enums';
 import type { TypedPocketBase } from '../types';
@@ -57,6 +58,61 @@ export class TaskMutator extends BaseMutator<Task, TaskInput> {
     return TaskInputSchema.parse(input);
   }
 
+  /**
+   * Ensure the existing Upload ingest pipeline has a full_ingest task.
+   * The PocketBase Upload hook normally creates this task when status
+   * transitions into uploaded. The worker calls this after finalizing a
+   * narration Upload as a fallback because PB hooks intentionally swallow
+   * task-create failures and do not retrigger for an already-uploaded record.
+   *
+   * Active or successfully completed full_ingest tasks are reused. Failed or
+   * canceled attempts can be replaced with a fresh task. This method does
+   * not create Media or child processing tasks; IngestOrchestratorService
+   * remains the single owner of that pipeline.
+   */
+  async ensureFullIngestTask(
+    workspaceId: string,
+    userId: string,
+    uploadId: string
+  ): Promise<{ task: Task; created: boolean }> {
+    const filter = this.pb.filter(
+      'sourceId = {:sourceId} && type = {:type} && WorkspaceRef = {:workspaceId} && UserRef = {:userId}',
+      {
+        sourceId: uploadId,
+        type: TaskType.FULL_INGEST,
+        workspaceId,
+        userId,
+      }
+    );
+    const existing = await this.getFullList(filter, '-created', undefined, 100);
+    // getFullList is sorted newest-first. Prefer any active attempt; only
+    // reuse SUCCESS when it is the latest attempt. A newer FAILED/CANCELED
+    // attempt must be recoverable even when an older successful task exists.
+    const active = existing.find(
+      (task) =>
+        task.status === TaskStatus.QUEUED ||
+        task.status === TaskStatus.RUNNING
+    );
+    if (active) return { task: active, created: false };
+    const latest = existing[0];
+    if (latest?.status === TaskStatus.SUCCESS) {
+      return { task: latest, created: false };
+    }
+
+    const task = await this.create({
+      sourceType: 'upload',
+      sourceId: uploadId,
+      type: TaskType.FULL_INGEST,
+      status: TaskStatus.QUEUED,
+      progress: 1,
+      attempts: 1,
+      priority: 0,
+      payload: { uploadId },
+      WorkspaceRef: workspaceId,
+      UserRef: userId,
+    });
+    return { task, created: true };
+  }
   /**
    * Create a process upload task
    * @param workspaceId The workspace ID
@@ -142,6 +198,28 @@ export class TaskMutator extends BaseMutator<Task, TaskInput> {
       WorkspaceRef: workspaceId,
       UserRef: userId,
       provider: asTaskRecordProvider(payload.provider),
+    });
+  }
+
+  /**
+   * Create a local speech-generation task. The worker stores the returned WAV
+   * as a normal Upload, which then enters the existing audio ingest pipeline.
+   */
+  async createGenerateSpeechTask(
+    workspaceId: string,
+    userId: string,
+    payload: GenerateSpeechPayload
+  ): Promise<Task> {
+    return this.create({
+      sourceType: 'Narration',
+      sourceId: `narration-${globalThis.crypto.randomUUID()}`,
+      type: TaskType.GENERATE_SPEECH,
+      status: TaskStatus.QUEUED,
+      progress: 1,
+      attempts: 1,
+      payload: payload as unknown as Record<string, unknown>,
+      WorkspaceRef: workspaceId,
+      UserRef: userId,
     });
   }
 

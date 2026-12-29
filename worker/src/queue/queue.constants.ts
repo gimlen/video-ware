@@ -2,6 +2,7 @@ export const QUEUE_NAMES = {
   TRANSCODE: 'transcode',
   INTELLIGENCE: 'intelligence',
   RENDER: 'render',
+  SPEECH: 'speech',
   LABELS: 'labels',
 } as const;
 

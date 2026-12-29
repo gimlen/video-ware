@@ -177,6 +177,34 @@ const LabelsDetectionConfigSchema = z
   })
   .passthrough();
 
+// Local narration synthesis request. The Video Ware worker owns the runtime
+// process, inference adapter, journal, locking and output provenance. A
+// referenceMediaId points only to an existing audio Media record in the same
+// workspace; the worker revalidates the Media/Upload relationship before
+// reading any bytes.
+export const GenerateSpeechPayloadSchema = z
+  .object({
+    text: z.string().trim().min(1).max(20_000),
+    voiceProfileId: z.string().min(1).max(128),
+    seed: z.number().int().min(0),
+    instruction: z.string().max(2_000).optional(),
+    referenceMediaId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/).optional(),
+    generationParameters: z
+      .object({
+        steps: z.number().int().positive().optional(),
+        timesteps: z.number().int().positive().optional(),
+        cfg: z.number().positive().optional(),
+        temperature: z.number().positive().optional(),
+      })
+      .strict()
+      .optional(),
+  })
+  .strict();
+
+export type GenerateSpeechPayload = z.infer<
+  typeof GenerateSpeechPayloadSchema
+>;
+
 // Task payload schemas (union based on task type)
 export const TaskPayloadSchema = z.union([
   // ProcessUploadPayload
@@ -231,6 +259,8 @@ export const TaskPayloadSchema = z.union([
     outputSettings: RenderTimelineConfigSchema,
     provider: z.string().optional(),
   }),
+  // GenerateSpeechPayload
+  GenerateSpeechPayloadSchema,
   // Generic fallback for unknown task types
   z.record(z.string(), z.unknown()),
 ]);

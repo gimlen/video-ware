@@ -20,6 +20,7 @@ export const TASK_TYPE_OPTIONS = [
   { value: TaskType.PROCESS_UPLOAD, label: 'Process Upload' },
   { value: TaskType.DETECT_LABELS, label: 'Detect Labels' },
   { value: TaskType.RENDER_TIMELINE, label: 'Render Timeline' },
+  { value: TaskType.GENERATE_SPEECH, label: 'Generate Voice-over' },
 ];
 
 /**

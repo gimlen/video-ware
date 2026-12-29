@@ -20,6 +20,7 @@ export class QueueService {
     @InjectQueue(QUEUE_NAMES.TRANSCODE) private transcodeQueue: Queue,
     @InjectQueue(QUEUE_NAMES.INTELLIGENCE) private intelligenceQueue: Queue,
     @InjectQueue(QUEUE_NAMES.RENDER) private renderQueue: Queue,
+    @InjectQueue(QUEUE_NAMES.SPEECH) private speechQueue: Queue,
     private readonly flowService: FlowService,
     private readonly jobService: JobService
   ) {}
@@ -53,6 +54,9 @@ export class QueueService {
 
       case TaskType.RENDER_TIMELINE:
         return this.addRenderJob(task);
+
+      case TaskType.GENERATE_SPEECH:
+        return this.addSpeechJob(task);
 
       // FULL_INGEST is handled upstream by IngestOrchestratorService (it creates
       // Media and fans out PROCESS_UPLOAD/DETECT_LABELS), so it never reaches the
@@ -88,21 +92,46 @@ export class QueueService {
   }
 
   /**
+   * Add a standalone speech job. BullMQ uses the PocketBase Task ID as its
+   * job ID, so concurrent polls and retries cannot enqueue a second synthesis
+   * identity for the same task.
+   */
+  async addSpeechJob(task: WorkspaceTask): Promise<string> {
+    const job = await this.speechQueue.add(
+      'generate-speech',
+      {
+        taskId: task.id,
+        workspaceId: task.WorkspaceRef,
+        userId: task.UserRef,
+        input: task.payload,
+      },
+      { jobId: task.id }
+    );
+    return String(job.id ?? task.id);
+  }
+
+  /**
    * Get metrics for all queues.
    * Use Bull Board for detailed job tracking and management.
    */
   async getQueueMetrics() {
-    const [transcodeMetrics, intelligenceMetrics, renderMetrics] =
-      await Promise.all([
-        this.getQueueStats(this.transcodeQueue),
-        this.getQueueStats(this.intelligenceQueue),
-        this.getQueueStats(this.renderQueue),
-      ]);
+    const [
+      transcodeMetrics,
+      intelligenceMetrics,
+      renderMetrics,
+      speechMetrics,
+    ] = await Promise.all([
+      this.getQueueStats(this.transcodeQueue),
+      this.getQueueStats(this.intelligenceQueue),
+      this.getQueueStats(this.renderQueue),
+      this.getQueueStats(this.speechQueue),
+    ]);
 
     return {
       transcode: transcodeMetrics,
       intelligence: intelligenceMetrics,
       render: renderMetrics,
+      speech: speechMetrics,
     };
   }
 

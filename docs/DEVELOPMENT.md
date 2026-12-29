@@ -422,6 +422,23 @@ See `.env.example` in the root directory for a complete list of available config
 
 For detailed GCVI processor configuration and cost optimization, see the **[GCVI Configuration Guide](GCVI_CONFIGURATION.md)**.
 
+## Standalone local voiceover (Windows/Vulkan)
+
+Local TTS is managed by the Video Ware Worker. No AutoActor installation, second application, API token or user-launched server is required.
+
+The initial provisioner currently targets Windows x64 with Visual Studio 2022 C++ tools, CMake >=3.22.1 and the Vulkan SDK. From the repository root, run:
+
+```powershell
+.\scripts\provision-local-tts.ps1 -AllowNetworkBootstrap -DataDir "$PWD\data\local-tts"
+```
+
+The script builds the pinned llama.cpp Vulkan server, downloads the pinned VoxCPM2 BF16 model pair, verifies SHA-256 values and writes a runtime manifest. The model weights and generated binaries stay under the local `data` directory and are not committed to Git. Initial provisioning needs Internet access; generation is intended to run offline afterward.
+
+The worker anchors relative `LOCAL_TTS_DATA_DIR` and `WORKER_DATA_DIR` paths to the Video Ware repository root, regardless of whether the workspace command is launched from the monorepo root or `worker/`. The default provisioner path therefore matches the default `.env.example` path. On a clean machine, the first provisioning run must explicitly use `-AllowNetworkBootstrap`; repeat provisioning is local-only. When using a custom data root, pass the same absolute path to the provisioner as `LOCAL_TTS_DATA_DIR` resolves to.
+
+Only one Worker process may own a given local TTS data root. Do not scale multiple Worker processes against the same `LOCAL_TTS_DATA_DIR`. Runtime and synthesis lock files are fail-closed; after an abrupt crash, inspect the lock owner and confirm that no matching Worker or `llama-server` is still running before manual recovery.
+
+See [Local TTS setup](LOCAL_TTS.md) for asset pins, checksums, journal behavior, failure recovery and remaining live-acceptance gates.
 ## Troubleshooting
 
 ### PocketBase Issues

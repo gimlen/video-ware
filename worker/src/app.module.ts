@@ -13,6 +13,7 @@ import { TasksModule } from './tasks/tasks.module';
 import { LabelsModule } from './task-labels/labels.module';
 import { BullBoardModule } from './bull-board/bull-board.module';
 import { WatchFolderModule } from './watch-folder/watch-folder.module';
+import { LocalTtsModule } from './local-tts/local-tts.module';
 
 @Module({
   imports: [
@@ -53,6 +54,7 @@ import { WatchFolderModule } from './watch-folder/watch-folder.module';
     QueueModule,
     TasksModule,
     WatchFolderModule,
+    LocalTtsModule,
     TranscodeModule,
     LabelsModule,
     RenderModule,

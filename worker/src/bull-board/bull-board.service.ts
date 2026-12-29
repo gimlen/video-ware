@@ -18,6 +18,7 @@ export class BullBoardService implements OnModuleInit {
     @InjectQueue(QUEUE_NAMES.INTELLIGENCE)
     private readonly intelligenceQueue: Queue,
     @InjectQueue(QUEUE_NAMES.RENDER) private readonly renderQueue: Queue,
+    @InjectQueue(QUEUE_NAMES.SPEECH) private readonly speechQueue: Queue,
     @InjectQueue(QUEUE_NAMES.LABELS) private readonly labelsQueue: Queue
   ) {}
 
@@ -31,6 +32,7 @@ export class BullBoardService implements OnModuleInit {
         new BullMQAdapter(this.transcodeQueue),
         new BullMQAdapter(this.intelligenceQueue),
         new BullMQAdapter(this.renderQueue),
+        new BullMQAdapter(this.speechQueue),
         new BullMQAdapter(this.labelsQueue),
       ],
       serverAdapter,

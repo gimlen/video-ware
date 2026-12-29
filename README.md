@@ -87,6 +87,12 @@ yarn dev            # web app :3000, PocketBase :8090, worker
 The [development guide](docs/DEVELOPMENT.md) covers the rest: project layout,
 schemas, migrations, and worker internals.
 
+The standalone local voiceover feature is documented in
+[Local TTS setup](docs/LOCAL_TTS.md), with its architecture decision recorded in
+[ADR-0002](docs/engineering/ADR-0002-standalone-local-tts.md).
+Engineering contributors should also read [AGENTS.md](AGENTS.md) and the
+[AI-assisted development rules](docs/engineering/AI_DEVELOPMENT_RULES.md).
+
 ## How it's built
 
 Video Ware is a Yarn workspaces monorepo:

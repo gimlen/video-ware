@@ -1,5 +1,5 @@
 import { OnWorkerEvent } from '@nestjs/bullmq';
-import { Job } from 'bullmq';
+import { Job, UnrecoverableError } from 'bullmq';
 import { TaskStatus } from '@project/shared';
 import { BaseProcessor } from './base.processor';
 import { TaskResult } from '../types/job.types';
@@ -85,10 +85,15 @@ export abstract class BaseSimpleProcessor<
     const attemptsMade = job.attemptsMade;
     const maxAttempts = job.opts.attempts || 3;
 
-    if (attemptsMade >= maxAttempts) {
-      // Job exhausted all retries
+    const unrecoverable = error instanceof UnrecoverableError;
+    if (unrecoverable || attemptsMade >= maxAttempts) {
+      // A permanent input/service error must fail immediately; retrying it
+      // cannot recover and may spend the entire backoff budget needlessly.
+      const failureReason = unrecoverable
+        ? 'failed permanently'
+        : `exhausted all ${maxAttempts} retry attempts`;
       this.logger.error(
-        `Job ${job.id} exhausted all ${maxAttempts} retry attempts for task ${job.data.taskId}: ${error.message}`
+        `Job ${job.id} ${failureReason} for task ${job.data.taskId}: ${error.message}`
       );
 
       await this.updateTask(job.data.taskId, {
@@ -97,6 +102,7 @@ export abstract class BaseSimpleProcessor<
           jobId: job.id,
           attemptsMade,
           maxAttempts,
+          unrecoverable,
         }),
       });
     } else {

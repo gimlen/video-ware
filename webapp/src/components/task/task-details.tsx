@@ -1,7 +1,10 @@
 'use client';
 
+import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import type { Task } from '@project/shared';
+import { TaskType, type Task } from '@project/shared';
+import { MediaService } from '@/services/media';
+import pb from '@/lib/pocketbase-client';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -28,6 +31,7 @@ import {
   formatTaskDuration,
   formatTaskJSON,
   formatTaskTimestamp,
+  generatedAudioUploadId,
 } from './task-format';
 
 /**
@@ -131,6 +135,66 @@ export function TaskDetails({
   const sourceLink = taskSourceLink(task, workspaceId);
   const canRetry = !!onRetry && isTaskRetryable(task.status);
   const canCancel = !!onCancel && isTaskActive(task.status);
+  const mediaService = useMemo(() => new MediaService(pb), []);
+  const [generatedMediaId, setGeneratedMediaId] = useState<string | null>(null);
+  const generatedUploadId = generatedAudioUploadId(task);
+
+  useEffect(() => {
+    setGeneratedMediaId(null);
+    if (!generatedUploadId) return;
+
+    let disposed = false;
+    let unsubscribe: (() => Promise<void> | void) | null = null;
+
+    const refreshMedia = async () => {
+      try {
+        const media = await mediaService.getMediaByUpload(generatedUploadId);
+        if (!disposed && media?.WorkspaceRef === workspaceId) {
+          setGeneratedMediaId(media.id);
+        }
+      } catch {
+        // Media ingest can still be in progress. A later Media event or page
+        // revisit retries the lookup; the task error/status stays authoritative.
+      }
+    };
+
+    const subscribed = pb.collection('Media').subscribe(
+      '*',
+      (event) => {
+        if (disposed || event.record.UploadRef !== generatedUploadId) return;
+        if (event.action === 'delete') {
+          setGeneratedMediaId((current) =>
+            current === event.record.id ? null : current
+          );
+          return;
+        }
+        if (event.record.WorkspaceRef === workspaceId) {
+          setGeneratedMediaId(event.record.id);
+        }
+      },
+      {
+        filter: pb.filter('WorkspaceRef = {:workspaceId}', { workspaceId }),
+      }
+    );
+
+    void subscribed
+      .then(() => {
+        if (!disposed) return refreshMedia();
+      })
+      .catch(() => undefined);
+
+    void subscribed
+      .then((stop) => {
+        if (disposed) void stop();
+        else unsubscribe = stop;
+      })
+      .catch(() => undefined);
+
+    return () => {
+      disposed = true;
+      if (unsubscribe) void unsubscribe();
+    };
+  }, [generatedUploadId, workspaceId, mediaService]);
 
   return (
     <Card className={className}>
@@ -158,12 +222,16 @@ export function TaskDetails({
               <InfoRow
                 label="Progress"
                 value={
-                  <div className="space-y-2">
-                    <Progress value={task.progress} className="h-2" />
-                    <span className="text-sm text-muted-foreground">
-                      {task.progress}%
-                    </span>
-                  </div>
+                  task.type === TaskType.GENERATE_SPEECH ? (
+                    'VoxCPM2 synthesis is running; the current API does not report a percentage.'
+                  ) : (
+                    <div className="space-y-2">
+                      <Progress value={task.progress} className="h-2" />
+                      <span className="text-sm text-muted-foreground">
+                        {task.progress}%
+                      </span>
+                    </div>
+                  )
                 }
               />
             )}
@@ -261,6 +329,22 @@ export function TaskDetails({
           <>
             <Separator />
             <Section title="Result" icon={Info}>
+              {generatedMediaId ? (
+                <p className="mb-3 text-sm">
+                  <Link
+                    href={`/ws/${workspaceId}/media/${generatedMediaId}`}
+                    className="inline-flex items-center gap-1 text-primary underline"
+                  >
+                    View generated audio
+                    <ExternalLink className="h-3 w-3" />
+                  </Link>
+                </p>
+              ) : task.type === TaskType.GENERATE_SPEECH && task.status === 'success' ? (
+                <p className="mb-3 text-sm text-muted-foreground" role="status">
+                  Narration was generated. The audio Media record is still being
+                  created by the normal ingest pipeline.
+                </p>
+              ) : null}
               <div className="p-3 bg-muted/50 border rounded-md">
                 <pre className="text-xs whitespace-pre-wrap font-mono overflow-x-auto">
                   {formatTaskJSON(task.result)}

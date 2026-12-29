@@ -1,3 +1,4 @@
+import * as path from 'node:path';
 /**
  * Parse Redis URL into connection parameters
  * Supports formats:
@@ -69,6 +70,17 @@ function normalizePrefix(raw: string | undefined, fallback: string): string {
 }
 
 export default () => {
+  // Anchor local data paths to the monorepo root instead of process.cwd().
+  // This keeps provisioning and Worker startup aligned whether Nest is
+  // launched from the repository root or from the worker workspace.
+  const applicationRoot = path.resolve(__dirname, '../../..');
+  const workerDataDir = path.resolve(
+    applicationRoot,
+    process.env.WORKER_DATA_DIR || 'data'
+  );
+  const localTtsDataDir = process.env.LOCAL_TTS_DATA_DIR
+    ? path.resolve(applicationRoot, process.env.LOCAL_TTS_DATA_DIR)
+    : path.join(workerDataDir, 'local-tts');
   const redisConfig = parseRedisUrl(process.env.REDIS_URL);
 
   return {
@@ -138,6 +150,43 @@ export default () => {
       // Speaker-diarized STT via ElevenLabs (requires ELEVENLABS_API_KEY)
       enableSpeakerTranscription:
         process.env.ENABLE_SPEAKER_TRANSCRIPTION === 'true',
+    },
+
+    localTts: {
+      enabled: process.env.LOCAL_TTS_ENABLED !== 'false',
+      dataDir: localTtsDataDir,
+      executablePath:
+        process.env.LOCAL_TTS_EXECUTABLE_PATH ||
+        path.join(
+          localTtsDataDir,
+          'runtime',
+          process.platform === 'win32' ? 'llama-server.exe' : 'llama-server'
+        ),
+      modelPath:
+        process.env.LOCAL_TTS_MODEL_PATH ||
+        path.join(
+          localTtsDataDir,
+          'models',
+          'VoxCPM2-BF16.gguf'
+        ),
+      mmprojPath:
+        process.env.LOCAL_TTS_MMPROJ_PATH ||
+        path.join(
+          localTtsDataDir,
+          'models',
+          'mmproj-VoxCPM2-BF16.gguf'
+        ),
+      port: parseMs(process.env.LOCAL_TTS_PORT, 38881),
+      gpuLayers: parseMs(process.env.LOCAL_TTS_GPU_LAYERS, 99),
+      startupTimeoutMs: parseMs(process.env.LOCAL_TTS_STARTUP_TIMEOUT_MS, 180000),
+      requestTimeoutMs: parseMs(process.env.LOCAL_TTS_REQUEST_TIMEOUT_MS, 900000),
+      maxAudioBytes: parseMs(process.env.LOCAL_TTS_MAX_AUDIO_BYTES, 536870912),
+      modelRevision: 'ggml-org/VoxCPM2-GGUF@7ea3060b0878d56dc14325b24daadd18de7a943c',
+      modelSha256: '64443012f0818a4397af4834d0203414103f97b2f8d3508f34a77f750d796eb8',
+      mmprojSha256: '2d0be367461d11e12a8544487491936a8f1d61d70d5313bb25dd50a4693be2ee',
+      engineVersion: 'v1.2.0',
+      engineCommit: '7b923e60af99239b876f33c192b736623ab573cf',
+      requiredBackend: 'Vulkan',
     },
 
     elevenlabs: {

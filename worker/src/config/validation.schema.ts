@@ -74,6 +74,18 @@ export const validationSchema = Joi.object({
   ENABLE_SPEAKER_TRANSCRIPTION: Joi.string().optional(),
   ELEVENLABS_API_KEY: Joi.string().optional(),
 
+  // Video Ware-managed local TTS runtime
+  LOCAL_TTS_ENABLED: Joi.string().valid('true', 'false').optional(),
+  LOCAL_TTS_DATA_DIR: Joi.string().allow('').optional(),
+  LOCAL_TTS_EXECUTABLE_PATH: Joi.string().allow('').optional(),
+  LOCAL_TTS_MODEL_PATH: Joi.string().allow('').optional(),
+  LOCAL_TTS_MMPROJ_PATH: Joi.string().allow('').optional(),
+  LOCAL_TTS_PORT: Joi.number().integer().min(1024).max(65535).optional(),
+  LOCAL_TTS_GPU_LAYERS: Joi.number().integer().min(0).optional(),
+  LOCAL_TTS_STARTUP_TIMEOUT_MS: Joi.number().integer().positive().optional(),
+  LOCAL_TTS_REQUEST_TIMEOUT_MS: Joi.number().integer().positive().optional(),
+  LOCAL_TTS_MAX_AUDIO_BYTES: Joi.number().integer().positive().optional(),
+
   // Google Cloud configuration
   GOOGLE_PROJECT_ID: Joi.string().optional(),
   GOOGLE_CLOUD_KEY_FILE: Joi.string().optional(),
