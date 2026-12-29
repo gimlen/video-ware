@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
 import * as path from 'node:path';
 import {
@@ -290,10 +290,14 @@ export class AudioGenerationOrchestratorService {
         'storage.type',
         StorageBackendType.LOCAL
       );
+    // StorageService uses recordId to namespace S3 temp downloads. Give
+    // this read its own directory so a concurrent ingest or another TTS Task
+    // cannot share or delete the temporary reference while it is being read.
+    const referenceTempRecordId = 'local-tts-reference-' + randomUUID();
     const localPath = await this.storageService.resolveFilePath({
       storagePath: upload.externalPath,
       storageBackend,
-      recordId: upload.id,
+      recordId: referenceTempRecordId,
     });
 
     try {
