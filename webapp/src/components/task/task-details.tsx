@@ -31,6 +31,7 @@ import {
   formatTaskDuration,
   formatTaskJSON,
   formatTaskTimestamp,
+  generatedAudioUploadId,
 } from './task-format';
 
 /**
@@ -120,14 +121,6 @@ interface TaskDetailsProps {
   onCancel?: (taskId: string) => void;
   isPending?: boolean;
   className?: string;
-}
-
-export function generatedAudioUploadId(task: Task): string | null {
-  if (task.type !== TaskType.GENERATE_SPEECH || !task.result) return null;
-  const result = task.result as Record<string, unknown>;
-  return typeof result.uploadId === 'string' && result.uploadId.length > 0
-    ? result.uploadId
-    : null;
 }
 
 export function TaskDetails({
