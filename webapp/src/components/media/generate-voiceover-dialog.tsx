@@ -7,7 +7,6 @@ import { toast } from 'sonner';
 import type { GenerateSpeechPayload } from '@project/shared';
 import { TaskMutator } from '@project/shared/mutator';
 import { useTaskDetails } from '@/hooks/use-task-details';
-import { Progress } from '@/components/ui/progress';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -337,15 +336,19 @@ export function GenerateVoiceoverDialog({
           ) : (
             <>
               <p className="text-muted-foreground">
-                Status: <span className="font-medium text-foreground">{activeTask.status}</span>
+                Status:{' '}<span className="font-medium text-foreground">{activeTask.status}</span>
               </p>
+              {activeTask.status === 'queued' ? (
+                <p className="text-muted-foreground">
+                  Waiting for a speech worker to start the task.
+                </p>
+              ) : null}
               {activeTask.status === 'running' ? (
-                <div className="space-y-1">
-                  <Progress value={activeTask.progress ?? 0} className="h-1.5" />
-                  <p className="text-xs text-muted-foreground">
-                    {activeTask.progress ?? 0}% complete
-                  </p>
-                </div>
+                <p className="flex items-center gap-2 text-muted-foreground">
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  VoxCPM2 is generating audio. Exact percentage is not exposed
+                  by the current AutoActor API.
+                </p>
               ) : null}
               {activeTask.status === 'success' ? (
                 <p className="text-muted-foreground">
