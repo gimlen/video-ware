@@ -252,7 +252,7 @@ describe('AudioGenerationOrchestratorService', () => {
     });
   });
 
-  it('rejects a speaker reference from another workspace before creating an Upload', async () => {
+  it('rejects a speaker reference from another workspace and marks the narration Upload failed', async () => {
     mediaMutator.getById.mockResolvedValue({
       id: 'media-reference-1',
       WorkspaceRef: 'workspace-other',
@@ -275,8 +275,16 @@ describe('AudioGenerationOrchestratorService', () => {
       { ...payload, referenceMediaId: 'media-reference-1' }
     )).rejects.toThrow('same workspace');
 
-    expect(uploadMutator.create).not.toHaveBeenCalled();
-    expect(localEngine.synthesize).not.toHaveBeenCalled();
+    expect(uploadMutator.create).toHaveBeenCalledTimes(1);
+    expect(localEngine.synthesize).toHaveBeenCalledWith(
+      'task-tts-1',
+      { ...payload, referenceMediaId: 'media-reference-1' },
+      expect.any(Function)
+    );
+    expect(uploadMutator.update).toHaveBeenCalledWith(
+      'upload-1',
+      expect.objectContaining({ status: UploadStatus.FAILED })
+    );
   });
 
   it('rejects Windows path separators and nested paths in speaker reference storage keys', async () => {
@@ -311,7 +319,15 @@ describe('AudioGenerationOrchestratorService', () => {
       )).rejects.toThrow('Upload path does not match');
 
       expect(storage.resolveFilePath).not.toHaveBeenCalled();
-      expect(localEngine.synthesize).not.toHaveBeenCalled();
+      expect(localEngine.synthesize).toHaveBeenCalledWith(
+        'task-tts-1',
+        { ...payload, referenceMediaId: 'media-reference-1' },
+        expect.any(Function)
+      );
+      expect(uploadMutator.update).toHaveBeenCalledWith(
+        'upload-1',
+        expect.objectContaining({ status: UploadStatus.FAILED })
+      );
       vi.clearAllMocks();
       storage.resolveFilePath.mockResolvedValue(path.join(referenceDir, 'speaker-reference.mp3'));
       storage.cleanup.mockResolvedValue(undefined);
@@ -347,8 +363,17 @@ describe('AudioGenerationOrchestratorService', () => {
       'user-1',
       { ...payload, referenceMediaId: 'media-reference-1' }
     )).rejects.toThrow('do not match the finalized Upload size');
-    expect(localEngine.synthesize).not.toHaveBeenCalled();
-    expect(uploadMutator.create).not.toHaveBeenCalled();
+    expect(storage.resolveFilePath).toHaveBeenCalledTimes(1);
+    expect(localEngine.synthesize).toHaveBeenCalledWith(
+      'task-tts-1',
+      { ...payload, referenceMediaId: 'media-reference-1' },
+      expect.any(Function)
+    );
+    expect(uploadMutator.create).toHaveBeenCalledTimes(1);
+    expect(uploadMutator.update).toHaveBeenCalledWith(
+      'upload-1',
+      expect.objectContaining({ status: UploadStatus.FAILED })
+    );
   });
 
   it('rejects non-audio Media and speaker references longer than 30 seconds', async () => {
@@ -393,7 +418,11 @@ describe('AudioGenerationOrchestratorService', () => {
       'user-1',
       { ...payload, referenceMediaId: 'media-reference-1' }
     )).rejects.toThrow('no longer than 30 seconds');
-    expect(localEngine.synthesize).not.toHaveBeenCalled();
+    expect(localEngine.synthesize).toHaveBeenCalledTimes(2);
+    expect(uploadMutator.update).toHaveBeenCalledWith(
+      'upload-1',
+      expect.objectContaining({ status: UploadStatus.FAILED })
+    );
   });
 
   it('refuses to write into an Upload path that does not match the deterministic key', async () => {
