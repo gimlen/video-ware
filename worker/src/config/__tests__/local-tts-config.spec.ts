@@ -1,46 +1,39 @@
 import { describe, expect, it } from 'vitest';
 import { validationSchema } from '../validation.schema';
 
-describe('local AutoActor TTS environment validation', () => {
-  it('accepts a positive decimal timeout value', () => {
-    const { error } = validationSchema.validate(
-      { AUTOACTOR_TTS_TIMEOUT_MS: '1000000' },
-      { allowUnknown: true }
-    );
+describe('standalone local TTS environment validation', () => {
+  it('accepts a pinned runtime port, model paths and positive timeouts', () => {
+    const { error } = validationSchema.validate({
+      LOCAL_TTS_PORT: '38881',
+      LOCAL_TTS_GPU_LAYERS: '99',
+      LOCAL_TTS_STARTUP_TIMEOUT_MS: '180000',
+      LOCAL_TTS_REQUEST_TIMEOUT_MS: '900000',
+      LOCAL_TTS_MAX_AUDIO_BYTES: '536870912',
+      LOCAL_TTS_MODEL_PATH: 'D:/VideoWare/data/local-tts/models/VoxCPM2.gguf',
+    }, { allowUnknown: true });
     expect(error).toBeUndefined();
   });
 
-  it('rejects zero and non-decimal timeout values', () => {
-    for (const value of ['0', '-1', 'fast', '1.5']) {
-      const { error } = validationSchema.validate(
-        { AUTOACTOR_TTS_TIMEOUT_MS: value },
-        { allowUnknown: true }
-      );
-      expect(error, value).toBeDefined();
+  it('rejects invalid ports and non-positive limits', () => {
+    const invalid = [
+      { LOCAL_TTS_PORT: '80' },
+      { LOCAL_TTS_PORT: '65536' },
+      { LOCAL_TTS_STARTUP_TIMEOUT_MS: '0' },
+      { LOCAL_TTS_REQUEST_TIMEOUT_MS: '-1' },
+      { LOCAL_TTS_MAX_AUDIO_BYTES: '0' },
+      { LOCAL_TTS_GPU_LAYERS: '-2' },
+    ];
+    for (const value of invalid) {
+      const { error } = validationSchema.validate(value, { allowUnknown: true });
+      expect(error, JSON.stringify(value)).toBeDefined();
     }
   });
 
-  it('requires a sufficiently long token when one is configured', () => {
-    const { error } = validationSchema.validate(
-      { AUTOACTOR_TTS_API_TOKEN: 'short' },
-      { allowUnknown: true }
-    );
-    expect(error).toBeDefined();
-  });
-
-  it('accepts an empty token for loopback-only configurations', () => {
-    const { error } = validationSchema.validate(
-      { AUTOACTOR_TTS_API_TOKEN: '' },
-      { allowUnknown: true }
-    );
-    expect(error).toBeUndefined();
-  });
-
-  it('accepts a sufficiently long token for authenticated non-loopback use', () => {
-    const { error } = validationSchema.validate(
-      { AUTOACTOR_TTS_API_TOKEN: 'a'.repeat(32) },
-      { allowUnknown: true }
-    );
+  it('accepts the runtime disabled flag and local backend label', () => {
+    const { error } = validationSchema.validate({
+      LOCAL_TTS_ENABLED: 'false',
+      LOCAL_TTS_BACKEND: 'Vulkan',
+    }, { allowUnknown: true });
     expect(error).toBeUndefined();
   });
 });
