@@ -85,8 +85,6 @@ export const validationSchema = Joi.object({
   LOCAL_TTS_STARTUP_TIMEOUT_MS: Joi.number().integer().positive().optional(),
   LOCAL_TTS_REQUEST_TIMEOUT_MS: Joi.number().integer().positive().optional(),
   LOCAL_TTS_MAX_AUDIO_BYTES: Joi.number().integer().positive().optional(),
-  LOCAL_TTS_MODEL_REVISION: Joi.string().allow('').optional(),
-  LOCAL_TTS_BACKEND: Joi.string().allow('').optional(),
 
   // Google Cloud configuration
   GOOGLE_PROJECT_ID: Joi.string().optional(),
