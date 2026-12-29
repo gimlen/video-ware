@@ -34,6 +34,7 @@ Exact runtime versions for PocketBase, Redis, and FFmpeg depend on the deploymen
 - BullMQ jobs are worker execution records. The speech queue job ID is the stable PocketBase Task ID.
 - Upload file bytes live in the configured existing storage backend; `Uploads.externalPath` points to the object/path. Do not introduce a separate voiceover storage tree.
 - The tracked `pb/pb_hooks/hook-uploads-create.pb.js` handles both Upload create and update events. A transition into `uploaded` creates a `full_ingest` task only when `externalPath` exists and `bytesUploaded >= size`.
+- Narration Upload reuse is scoped by workspace, user, and deterministic task-derived name. Retrying the same task preserves an existing `PROCESSING` or `READY` status instead of moving a completed Upload backward.
 - `IngestOrchestratorService` handles `full_ingest`: it idempotently creates/reuses Media and fans out the existing process-upload and label-detection tasks.
 - The timeline and FFmpeg render flow remain the existing source of truth for editing and export.
 
@@ -52,7 +53,8 @@ AutoActor is an independent proprietary project. The boundary is HTTP contract `
 ## Key constraints and risks
 
 - A retry must reuse the original Task ID/request ID. A changed ID could duplicate synthesis after an uncertain network outcome.
-- AutoActor stores a durable request journal and completed WAV in its configured output directory. Its active-generation lock is process-local; only one AutoActor server process may use a given journal/output directory until cross-process locking is implemented.
+- AutoActor stores a durable request journal and completed WAV in its configured output directory. TTS HTTP API requests sharing the same output/journal directory use an OS-managed lock (`.autoactor-tts-api.lock`) held across journal inspection, synthesis/replay, and response preparation. Competing API requests receive an explicitly retryable `503`; `/api/tts/health` reports the shared runtime as busy.
+- This lock coordinates cooperating TTS HTTP API instances that resolve to the same output directory. It does not yet coordinate legacy UI/project synthesis routes running in separate processes. Until those entry points share the lock, run one AutoActor server process per runtime. Keep the output directory on local storage and use the same configured path for all API instances.
 - AutoActor returns a retryable `503` only for runtime-busy responses carrying `X-AutoActor-Retryable: true`. Permanent HTTP responses are not retried automatically by the speech processor. Transport failures with unknown outcomes remain retryable under the same ID.
 - When AutoActor binds beyond loopback, it exposes only its authenticated TTS API routes; non-TTS UI/project routes are blocked. The service has no built-in TLS. Use only a trusted private network/VPN and firewall the port; never expose it directly to the public Internet.
 - The worker timeout defaults to 1,000,000 ms; the VoxCPM2 CLI timeout defaults to 900 seconds. Runtime load and generation time vary by host/GPU.
@@ -75,6 +77,10 @@ yarn test
 ```
 
 `yarn precommit` runs the repository's broad precommit workflow, including formatting/linting and builds. Inspect its script before running; do not use mutating commands as read-only checks.
+
+## Engineering playbook
+
+The project selectively adopts the uploaded Universal AI Engineering Playbook snapshot. Its source hash, included workflows, deliberate exclusions, and maintenance policy are recorded in [PLAYBOOK_ADOPTION.md](PLAYBOOK_ADOPTION.md). The canonical detailed workflow is [AI_DEVELOPMENT_RULES.md](AI_DEVELOPMENT_RULES.md); it is not a second product architecture or a claim that repository skills auto-load.
 
 ## Unknown or deployment-specific
 
