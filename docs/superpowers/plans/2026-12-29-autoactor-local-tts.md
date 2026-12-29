@@ -1,142 +1,196 @@
-# Local AutoActor TTS Integration Implementation Plan
+# Local AutoActor TTS Integration — implementation and verification plan
 
-> **For agentic workers:** Implement task-by-task in native mode. Steps use checkbox syntax for tracking.
+**Snapshot date:** 2026-12-29  
+**Canonical repositories:** `gimlen/video-ware` and `gimlen/AutoActor`  
+**Video Ware branch:** `feat/autoactor-local-tts`  
+**AutoActor branch:** `feat/local-tts-http-api`  
+**Status vocabulary:** `IMPLEMENTED` means code/docs are present; `TESTS AUTHORED — NOT RUN` means test files exist but no execution result is available; `LIVE ACCEPTANCE NOT RUN` means owner runtime behavior has not been verified.
 
-**Goal:** Generate locally synthesized AutoActor narration as normal editable audio media in Video Ware.
+> A checked implementation item is **not** a passed test. Do not mark a verification gate complete until the exact command/run, commit SHA, and result have been observed.
 
-**Architecture:** AutoActor exposes a versioned, loopback-first HTTP contract backed by its existing VoxCPM2 adapter. Video Ware submits a BullMQ speech job keyed by the PocketBase Task ID, validates the returned WAV, and stores it as a normal Audio Upload; existing ingest creates Media.
+## Goal and architecture
 
-**Tech Stack:** Python 3.11+, VoxCPM2 CLI, HTTP/JSON + WAV, TypeScript, NestJS, BullMQ, PocketBase, Zod, Vitest.
+Generate locally synthesized AutoActor narration as normal editable audio media in Video Ware.
 
-**Spec:** docs/superpowers/specs/2026-12-29-autoactor-local-tts-design.md
+AutoActor exposes the versioned `autoactor.tts.v1` HTTP contract backed by its VoxCPM2 CLI adapter. Video Ware creates a PocketBase Task, routes a BullMQ speech job using the Task ID as `jobId`, validates the returned WAV, and stores it as an ordinary Audio Upload. The existing Upload → `full_ingest` → Media pipeline remains authoritative. The existing timeline and FFmpeg renderer remain the only editing/export path.
 
-## Global Constraints
+## Global constraints
 
-- Video Ware's main and upstream make-ware/video-ware are not modified.
-- AutoActor and Video Ware remain separate repositories; no AutoActor proprietary source is copied into Video Ware.
-- AutoActor HTTP contract version is autoactor.tts.v1.
-- AutoActor server remains loopback-only unless an operator explicitly configures a bearer token and allowed Host names.
-- Synthesis is permitted only for an AutoActor VoiceProfile with audition status usable, an available WAV, and matching SHA-256.
-- Returned audio must be PCM16 mono 48 kHz WAV, <=512 MiB, with matching hash and metadata.
-- BullMQ job ID and AutoActor request ID are the Video Ware Task ID.
-- Network timeout retries reuse the same request ID; an incomplete or failed AutoActor journal must not start a second synthesis automatically.
-- The canonical project media, timeline and renderer remain Video Ware's.
+- Keep Video Ware `main`, upstream `make-ware/video-ware`, and AutoActor `main` unchanged.
+- Keep the two repositories and their license boundaries separate. No AutoActor proprietary source is copied into Video Ware.
+- AutoActor remains loopback-first. Non-loopback mode requires bearer auth and a Host allowlist; plain HTTP is permitted only on a trusted private network/VPN with firewall controls.
+- Only a usable voice profile with an available and hash-verified reference WAV may synthesize.
+- Output is PCM16 mono 48 kHz WAV, <=512 MiB, with verified SHA/provenance.
+- PocketBase Task ID = BullMQ job ID = AutoActor request ID. Never change the ID after an unknown outcome.
+- Same-output-directory TTS HTTP API requests are serialized with an OS-managed lock. Legacy AutoActor UI/project generation routes are not yet coordinated by that lock across processes; run one AutoActor server process per runtime until all generation entry points share it.
+- Failed/incomplete journals require manual reconciliation; no blind re-synthesis.
+- No second media catalog, storage layout, task store, or timeline. No word-level alignment, captions, diarization, automatic timeline placement, or automatic montage generation in this slice.
 
-## Review Focus
+## Implementation status
 
-- AutoActor HTTP response is lost after a successful synthesis: the same Task ID must replay the verified artifact without a second VoxCPM2 invocation.
-- AutoActor is busy with another synthesis: Video Ware must report the task failure/retry state without overwriting an artifact.
-- Voice profile is pending, held, missing, or has a changed reference hash: no synthesis occurs.
-- WAV headers or declared metadata are malformed/mismatched: Video Ware must reject the bytes before storing them.
-- Worker restarts after WAV persistence but before task completion: retry must reuse the stable upload and AutoActor result, not create duplicate media.
+| Workstream | Implementation status | Test / acceptance status |
+|---|---|---|
+| 1. AutoActor API | **IMPLEMENTED** — health/catalog/synthesize, validation, provenance, journal/replay, auth/Host rules, TTS API cross-process lock | **TESTS AUTHORED — NOT RUN**. Includes cross-process lock recovery, health busy state, and API 503 refusal while another process owns the lock |
+| 2. Video Ware HTTP client | **IMPLEMENTED** — bounded streaming, WAV inspection, contract/ID/profile/hash/metadata checks, retry classification | **TESTS AUTHORED — NOT RUN** |
+| 3. Task contract and speech queue | **IMPLEMENTED** — GenerateSpeech schema/mutator, SPEECH queue registration/metrics/board, stable task ID, standard worker lifecycle | **TESTS AUTHORED — NOT RUN** |
+| 4. Worker orchestration and Upload | **IMPLEMENTED** — task identity checks, owner-scoped Upload reuse, deterministic storage path, WAV provenance, status preservation on retry | **TESTS AUTHORED — NOT RUN**. PocketBase hook/full-ingest live behavior not verified |
+| 5. Voice UI | **PARTIAL** — authenticated voice proxy, approved profile selector, text/seed/instruction input, busy-state handling and task submission | No dedicated dialog E2E test. Dialog reports queued Task ID; in-dialog progress/failure state and direct link to the resulting Media are still missing |
+| 6. Documentation and engineering rules | **IMPLEMENTED** — operations guide, ADR, adapted playbook, agent rules, project profile, manual evaluation fixtures, checkpoint/verification templates and five on-demand skills | Source paths checked through GitHub; instruction regression cases are not evaluated |
+| 7. Verification / owner acceptance | **NOT COMPLETE** | AutoActor Actions fails before runner assignment; Video Ware Actions currently shows no runs; owner workstation acceptance not run |
 
----
+## 1. AutoActor local HTTP contract — IMPLEMENTED
 
-### Task 1: AutoActor local HTTP contract
+**Key paths**
+- `src/autoactor/web/server.py`
+- `src/autoactor/adapters/voxcpm2_cli.py`
+- `src/autoactor/infrastructure/runtime_file_lock.py`
+- `tests/test_tts_api.py`
+- `tests/test_runtime_file_lock.py`
+- `docs/LOCAL_TTS_API.md`
 
-**Files:**
-- Modify: src/autoactor/web/server.py
-- Create: tests/test_tts_api.py
-- Modify: README.md and create docs/LOCAL_TTS_API.md
+**Implemented behavior**
+- `GET /api/tts/health`, `GET /api/tts/catalog`, and `POST /api/tts/synthesize`.
+- Strict request fields, stable safe request ID, body/text bounds, approved reference eligibility and reference hash validation.
+- Completed request journal and audio artifact replay for identical inputs; failed/incomplete/mismatched attempts do not regenerate automatically.
+- Default loopback bind; non-loopback listener requires bearer token and Host allowlist and only exposes authenticated TTS routes.
+- Cross-process advisory lock in the configured output/journal directory. Busy callers get retryable 503 with Retry-After; health probes the same lock.
+- Limitation: legacy UI/project generation entry points do not yet share the cross-process lock.
 
-**Interfaces:**
-- GET /api/tts/health
-- GET /api/tts/catalog
-- POST /api/tts/synthesize accepts contract, request ID, text, voice profile ID, seed and optional generation parameters.
-- Success is audio/wav with X-AutoActor-* provenance/hash/metadata headers.
+**Tests authored, not run**
+- Valid WAV response/provenance.
+- Same-ID completed replay without duplicate adapter call.
+- Unapproved profile rejection.
+- Token, Host allowlist, non-loopback route restrictions, loopback token policy and malformed Origin handling.
+- Busy-runtime retryable response.
+- Cross-process lock exclusion/recovery, health reports external lock, and synthesis rejected with 503 while another process owns the lock.
 
-- [ ] Keep default HTTP bind on loopback; reject non-loopback configuration without bearer auth and explicit Host allowlist.
-- [ ] Test approved voice, denied voice, invalid request and unauthorized remote access.
-- [ ] Test durable completed-result replay for the same request ID and no automatic rerun for incomplete/failed journals.
-- [ ] Run python -m pytest -q and node --check src/autoactor/web/static/app.js.
-- [ ] Document environment and HTTP contract.
+**Verification gate — OPEN:** run `python -m pytest -q` and the existing static asset syntax check on the exact AutoActor HEAD. GPU/live synthesis is a separate owner acceptance gate.
 
-### Task 2: Video Ware AutoActor client
+## 2. Video Ware AutoActor HTTP client — IMPLEMENTED
 
-**Files:**
-- Create: worker/src/local-tts/autoactor-tts.client.ts
-- Create: worker/src/local-tts/autoactor-tts.client.spec.ts
-- Modify: worker/src/config/configuration.ts
-- Modify: worker/src/config/validation.schema.ts
+**Key paths**
+- `worker/src/local-tts/autoactor-tts.client.ts`
+- `worker/src/local-tts/autoactor-tts.client.spec.ts`
+- `worker/src/config/configuration.ts`
+- `worker/src/config/validation.schema.ts`
 
-**Interfaces:**
-- AutoActorTtsClient.health()
-- AutoActorTtsClient.listProfiles()
-- AutoActorTtsClient.synthesize(request)
-- inspectPcm16Mono48kWav(buffer)
+**Implemented behavior**
+- Reads enabled/base URL/token/timeout configuration.
+- Refuses credential-bearing URLs and non-loopback destinations without a token.
+- Health and usable voice catalogue clients.
+- Bounded streaming of audio response (512 MiB maximum).
+- Parses RIFF/WAVE chunks and validates PCM16 mono 48 kHz, output hash, response contract, request/profile IDs, reference SHA, and declared WAV metadata.
+- Retries only unknown-outcome transport errors or an HTTP response explicitly marked retryable by AutoActor.
 
-- [ ] Test RIFF/WAVE parsing for valid PCM16 mono 48 kHz, malformed chunks, stereo, wrong sample rate and empty data.
-- [ ] Test HTTP status, contract/request-ID mismatch, oversized body and audio hash mismatch.
-- [ ] Implement the client with bounded response streaming, timeout handling and no credential in URL.
-- [ ] Test the client against the contract fixtures.
+**Tests authored, not run**
+- Valid WAV, stereo and truncated WAV rejection.
+- Contract, request/profile ID, hash, and metadata mismatch.
+- Same-ID timeout replay semantics.
+- Explicit retryable-header classification vs permanent errors.
 
-### Task 3: Speech task contract and BullMQ routing
+**Verification gate — OPEN:** run the worker client Vitest tests, formatting/lint and worker typecheck.
 
-**Files:**
-- Modify: shared/src/enums.ts
-- Modify: shared/src/types/metadata.ts
-- Modify: shared/src/schema/task.ts
-- Modify: shared/src/mutators/task.ts
-- Modify: worker/src/queue/queue.constants.ts
-- Modify: worker/src/queue/queue.module.ts
-- Modify: worker/src/queue/queue.service.ts
-- Test: worker/src/queue/queue.service.spec.ts
+## 3. Speech task contract and BullMQ routing — IMPLEMENTED
 
-**Interfaces:**
-- TaskType.GENERATE_SPEECH = 'generate_speech'
-- GenerateSpeechPayload has text, voiceProfileId, seed, optional instruction and generation parameters.
-- QueueService.addSpeechJob(task) submits a simple BullMQ job with jobId=task.id.
+**Key areas**
+- `shared/src/enums.ts`
+- `shared/src/types/metadata.ts`
+- `shared/src/schema/task.ts`
+- `shared/src/mutators/task.ts`
+- `worker/src/queue/`
 
-- [ ] Test that one speech task routes to the speech queue with stable job ID and payload.
-- [ ] Implement the dedicated queue with default worker retry/backoff behavior.
-- [ ] Include speech queue in queue metrics and Bull Board.
-- [ ] Remove in-process speech orchestration from TaskEnqueuerService; speech tasks use the normal enqueue/claim flow.
+**Implemented behavior**
+- `TaskType.GENERATE_SPEECH` and strict `GenerateSpeechPayloadSchema`.
+- Dedicated `SPEECH` queue included in registration, queue metrics, and Bull Board.
+- Stable BullMQ `jobId = task.id`.
+- Speech tasks use the normal queued/claimed/active/completed/failed lifecycle instead of an in-process special case.
 
-### Task 4: Audio upload orchestration and worker processor
+**Tests authored, not run**
+- Speech job routes to the expected queue and retains task ID across duplicate enqueue.
+- Configuration validation for timeout and token policy.
 
-**Files:**
-- Create: worker/src/local-tts/local-tts.module.ts
-- Create: worker/src/local-tts/autoactor-speech.processor.ts
-- Create: worker/src/tasks/audio-generation-orchestrator.service.ts
-- Create tests for client/orchestrator/processor.
-- Modify: worker/src/app.module.ts
+**Verification gate — OPEN:** build `@project/shared`, run relevant worker queue/config tests, and run worker typecheck.
 
-**Interfaces:**
-- Processor consumes { taskId, workspaceId, userId, input }.
-- Orchestrator returns upload ID, deterministic storage path, WAV hash, duration, seed, voice profile and model/runtime provenance.
+## 4. Worker orchestration and Upload lifecycle — IMPLEMENTED
 
-- [ ] Test deterministic Upload reuse by task ID after worker restart.
-- [ ] Test that the generated WAV is stored via StorageService and finalized as UploadStatus.UPLOADED.
-- [ ] Test that a timeout/409 does not choose a new request ID.
-- [ ] Implement a BullMQ BaseSimpleProcessor with per-queue concurrency 1; task status changes come from the standard processor lifecycle.
-- [ ] Verify ordinary .wav full-ingest creates Audio Media; do not create a second media pipeline.
+**Key paths**
+- `worker/src/local-tts/autoactor-speech.processor.ts`
+- `worker/src/local-tts/autoactor-speech.processor.spec.ts`
+- `worker/src/local-tts/local-tts.module.ts`
+- `worker/src/tasks/audio-generation-orchestrator.service.ts`
+- `worker/src/tasks/audio-generation-orchestrator.service.spec.ts`
+- `pb/pb_hooks/hook-uploads-create.pb.js`
 
-### Task 5: Voice selection and narration creation UI
+**Implemented behavior**
+- Processor verifies PocketBase task type, task ID, workspace and user identity.
+- Orchestrator creates/reuses narration Upload under the same workspace and user, keyed by deterministic task-derived filename.
+- WAV bytes are stored through the existing `StorageService` at the canonical storage path.
+- Permanent request/profile errors mark an unfinished Upload failed; unknown transport outcomes preserve the queued Upload for a same-ID retry.
+- Existing `PROCESSING`/`READY` Upload state is preserved if a task is replayed after ingest has advanced it.
+- Upload completion data matches the existing completeness gate; normal PocketBase Upload hook is expected to create `full_ingest`, which is then processed by the existing ingest orchestrator.
 
-**Files:** determine after inspecting existing workspace/media/timeline UI patterns.
+**Tests authored, not run**
+- Ordinary Upload and deterministic path.
+- Existing Upload/task ID reuse after worker retry.
+- Workspace/user-scoped lookup, wrong path refusal, timeout same-ID behavior.
+- Permanent failure vs unknown transport failure.
+- Preserve READY on replay; do not downgrade already-uploaded records.
+- Processor permanent/retryable outcome handling.
 
-- [ ] Add an authenticated server-side proxy for AutoActor voice health/catalog; do not expose the bearer token to browser code.
-- [ ] Add a UI control for text, approved voice profile, seed and optional instruction.
-- [ ] Submit a GenerateSpeechPayload via the authenticated PocketBase task mutator.
-- [ ] Display progress/failure and link the resulting Audio Media.
-- [ ] Test UI validation, unavailable AutoActor and task submission.
+**Verification gate — OPEN:** run orchestrator and processor tests. Then verify on a real PocketBase/worker/storage stack that one Upload transition creates one full-ingest task and one audio Media record.
 
-### Task 6: Documentation and project working rules
+## 5. Voice selection and narration creation UI — PARTIAL
 
-**Files:**
-- Modify: .env.example
-- Create: docs/LOCAL_TTS_AUTOACTOR.md
-- Create: AGENTS.md
-- Create: docs/engineering/AI_DEVELOPMENT_RULES.md
+**Key paths**
+- `webapp/src/app/api-next/local-tts/voices/route.ts`
+- `webapp/src/components/media/generate-voiceover-dialog.tsx`
+- `webapp/src/app/ws/[workspaceId]/media/page.tsx`
 
-- [ ] Document local setup, network topology for worker-to-AutoActor, token handling, retries and audio output.
-- [ ] Adapt the owner's uploaded engineering playbook to Video Ware; preserve existing project guidance and avoid duplicate sources of truth.
-- [ ] Add an ADR for the local service boundary and license isolation.
+**Implemented**
+- Authenticated server-side proxy for health and approved/available voice profiles; bearer token remains server-side.
+- Media page action opens dialog for narration text, approved voice, seed and optional instruction.
+- UI handles loading/unavailable/empty catalogue and runtime busy state.
+- Dialog creates an authenticated `generate_speech` PocketBase Task and reports its Task ID.
 
-### Task 7: Verification and owner live acceptance
+**Remaining**
+- Show task progress and precise failure state in the user-facing workflow.
+- On completion, provide a direct route/link to the generated audio Media record (or equivalent reliable UI discovery).
+- Add UI tests for disabled/unavailable/busy states, validation, task submission, task status and resulting Media.
 
-- [ ] Run AutoActor full Python suite.
-- [ ] Run Video Ware shared build, worker typecheck/lint/tests and root yarn precommit.
-- [ ] Review complete branch diff and security of all API/config paths.
-- [ ] Run a real local VoxCPM2 synthesis on the owner's machine and verify Upload → Media(type=audio) → timeline preview/render.
-- [ ] Report automated tests separately from live model acceptance; do not infer one from the other.
+**Verification gate — OPEN:** implement the missing user feedback using existing task/media UI patterns; do not add a parallel task-status store or polling layer without inspecting existing realtime/task hooks first.
+
+## 6. Documentation and engineering rules — IMPLEMENTED
+
+**Canonical documents**
+- `AGENTS.md`
+- `docs/engineering/AI_DEVELOPMENT_RULES.md`
+- `docs/engineering/PROJECT_PROFILE.md`
+- `docs/engineering/PLAYBOOK_ADOPTION.md`
+- `docs/engineering/ADR-0001-local-autoactor-tts.md`
+- `docs/LOCAL_TTS_AUTOACTOR.md`
+- `docs/engineering/AGENT_EVALUATION.md`
+- `docs/engineering/AGENT_CHECKPOINT_TEMPLATE.md`
+- `docs/engineering/VERIFICATION_REPORT_TEMPLATE.md`
+- `.agents/skills/README.md` and five on-demand skills.
+
+The uploaded playbook was selectively adapted. The archive itself was not copied into the repository. Portable skills are explicit/manual-load procedures and are not assumed to auto-load in all clients.
+
+**Documentation gate:** re-check links and current lock/retry statements during final review; run agent-behavior evaluation fixtures only when an appropriate trace/evaluator is available.
+
+## 7. Verification and owner live acceptance — NOT COMPLETE
+
+**Repository tests and CI**
+- Run AutoActor full Python suite and syntax checks.
+- Run Video Ware shared build, worker tests/typecheck/build, relevant webapp tests, format/lint and final review.
+- Use only exact HEADs for any claimed results.
+- Investigate GitHub Actions runner/no-run conditions. A job that fails before runner assignment is not an application test failure; a missing run is not a pass.
+
+**Owner workstation / live stack**
+1. Verify AutoActor health and approved voice catalogue from the worker-reachable address.
+2. Run one real VoxCPM2 synthesis and verify output WAV/hash/provenance.
+3. Verify Video Ware Task lifecycle and Upload completion.
+4. Verify one full-ingest task and one Audio Media record.
+5. Find the generated Media in the browser, place it on the existing timeline, preview, and render through FFmpeg.
+6. Verify same-ID replay and no duplicate synthesis/Media after a simulated or observed unknown outcome.
+
+**Never merge based on tests merely being present.** PR #1 remains draft until repository checks execute successfully, the live owner acceptance list is complete, residual risks are recorded, and the owner explicitly authorizes merge.
