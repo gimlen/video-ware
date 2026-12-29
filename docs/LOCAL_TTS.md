@@ -44,7 +44,7 @@ The versioned TTS documentation describes voice design through a natural-languag
 The repository provisions the engine and model directly into Video Ware's own data root. It does not create another user-managed application, service, repository or Git submodule.
 
 Requirements on the Windows x64 build machine:
-- Git and CMake on PATH;
+- Git on PATH; CMake on PATH, in the selected Visual Studio 2022 installation, or supplied explicitly through `-CMakePath`;
 - Visual Studio 2022 with the Desktop development with C++ workload and MSVC x64 tools;
 - Vulkan SDK installed, with `VULKAN_SDK` set and `Include/vulkan/vulkan.h`, `Lib/vulkan-1.lib` and `Bin/glslc.exe` present.
 
