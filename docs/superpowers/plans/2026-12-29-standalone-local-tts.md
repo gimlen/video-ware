@@ -31,7 +31,7 @@ Generate local narration as normal editable audio media using a TTS engine fully
 | 2 | Runtime process manager | **IMPLEMENTED IN REPO** — file/hash/manifest preflight, loopback child-process startup, health polling, timeout, log capture and shutdown | **AUTHORED — NOT RUN**; real server startup/GPU still open |
 | 3 | Video Ware TTS gateway | **IMPLEMENTED IN REPO** — VoxCPM2 `/tts` adapter, preset voice design, seed/flow/CFG/temp, bounded WAV read and metadata validation | **AUTHORED — NOT RUN**; real response format and quality unverified |
 | 4 | Voice/profile ownership | **PARTIAL** — original Video Ware voice-direction preset catalogue and authenticated UI route | User speaker-reference upload/selection and hash ownership remain unimplemented |
-| 5 | Idempotency and recovery | **IMPLEMENTED IN REPO** — deterministic fingerprint, durable journal, completed replay, SHA check, exclusive-create lock, fail-closed unknown/conflict/orphan handling | **AUTHORED — NOT RUN**; stale-lock recovery remains manual and explicit |
+| 5 | Idempotency and recovery | **IMPLEMENTED IN REPO** — deterministic fingerprint, durable journal, completed replay, SHA check, exclusive-create lock, fail-closed unknown/conflict/orphan handling | **AUTHORED — NOT RUN**; stale runtime/synthesis lock recovery remains manual and explicit |
 | 6 | Product pipeline | **IMPLEMENTED IN REPO** — existing speech Task/queue/UI/Upload orchestration adapted to local engine; ordinary full_ingest/Media/Timeline retained | **AUTHORED — NOT RUN**; live PocketBase/Media/timeline/render open |
 | 7 | Verification and live acceptance | Local verification/provisioning scripts and focused test files present | **NOT COMPLETE** — no user-local test output or real GPU/media acceptance received |
 
