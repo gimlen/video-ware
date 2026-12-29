@@ -336,7 +336,10 @@ export function GenerateVoiceoverDialog({
           ) : (
             <>
               <p className="text-muted-foreground">
-                Status:{' '}<span className="font-medium text-foreground">{activeTask.status}</span>
+                Status:{' '}
+                <span className="font-medium text-foreground">
+                  {activeTask.status}
+                </span>
               </p>
               {activeTask.status === 'queued' ? (
                 <p className="text-muted-foreground">
@@ -356,10 +359,10 @@ export function GenerateVoiceoverDialog({
                   after the normal Media ingest completes.
                 </p>
               ) : null}
-              {(activeTask.status === 'failed' || activeTask.status === 'canceled') &&
-              activeTask.errorLog ? (
+              {(activeTask.status === 'failed' || activeTask.status === 'canceled') ? (
                 <p className="text-destructive whitespace-pre-wrap break-words">
-                  {activeTask.errorLog}
+                  {activeTask.errorLog ||
+                    'The voice-over task did not complete. Open Task details for the full result.'}
                 </p>
               ) : null}
             </>
