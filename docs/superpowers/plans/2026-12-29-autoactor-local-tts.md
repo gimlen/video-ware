@@ -34,7 +34,7 @@ AutoActor exposes the versioned `autoactor.tts.v1` HTTP contract backed by its V
 | 2. Video Ware HTTP client | **IMPLEMENTED** — bounded streaming, WAV inspection, contract/ID/profile/hash/metadata checks, retry classification | **TESTS AUTHORED — NOT RUN** |
 | 3. Task contract and speech queue | **IMPLEMENTED** — GenerateSpeech schema/mutator, SPEECH queue registration/metrics/board, stable task ID, standard worker lifecycle | **TESTS AUTHORED — NOT RUN** |
 | 4. Worker orchestration and Upload | **IMPLEMENTED** — task identity checks, owner-scoped Upload reuse, deterministic storage path, WAV provenance, status preservation on retry | **TESTS AUTHORED — NOT RUN**. PocketBase hook/full-ingest live behavior not verified |
-| 5. Voice UI | **IMPLEMENTED** — authenticated voice proxy, approved profile selector, text/seed/instruction input, busy-state handling, task submission, realtime task status/progress/failure, Task Details link and generated Media link after ingest | Unit tests authored for task type filtering and narration Upload ID extraction; component/realtime E2E coverage still pending |
+| 5. Voice UI | **IMPLEMENTED** — authenticated voice proxy, approved profile selector, text/seed/instruction input, busy-state handling, task submission, realtime task status/stage/failure, Task Details link and generated Media link after ingest | Unit tests authored for task type filtering and narration Upload ID extraction; component/realtime E2E coverage still pending |
 | 6. Documentation and engineering rules | **IMPLEMENTED** — operations guide, ADR, adapted playbook, agent rules, project profile, manual evaluation fixtures, checkpoint/verification templates and five on-demand skills | Source paths checked through GitHub; instruction regression cases are not evaluated |
 | 7. Verification / owner acceptance | **NOT COMPLETE** | AutoActor Actions fails before runner assignment; Video Ware Actions currently shows no runs; owner workstation acceptance not run |
 
@@ -150,7 +150,7 @@ AutoActor exposes the versioned `autoactor.tts.v1` HTTP contract backed by its V
 - Authenticated server-side proxy for health and approved/available voice profiles; bearer token remains server-side.
 - Media page action opens dialog for narration text, approved voice, seed and optional instruction.
 - UI handles loading/unavailable/empty catalogue and runtime busy state.
-- Dialog creates an authenticated `generate_speech` PocketBase Task, preserves its ID, and follows it through the existing `useTaskDetails` realtime hook. The persistent status panel shows queued/running/success/failed/canceled states, progress and task errors, with a link to Task Details.
+- Dialog creates an authenticated `generate_speech` PocketBase Task, preserves its ID, and follows it through the existing `useTaskDetails` realtime hook. The persistent status panel shows queued/running/success/failed/canceled states, explains worker-waiting and VoxCPM2 synthesis stages, exposes task errors, and links to Task Details. It does not invent a generation percentage because the current AutoActor API does not expose one.
 - Task Details subscribes to workspace Media after the speech task returns its Upload ID, resolves the Media record by UploadRef, and adds a direct link after normal ingest completes.
 - The workspace Tasks type filter now includes `Generate Voice-over`.
 
