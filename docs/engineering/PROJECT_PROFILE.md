@@ -30,7 +30,7 @@ Video Ware is a browser-based media editor with a Media library, multi-track tim
 - PocketBase `Tasks`, `Uploads` and `Media` remain the application-visible source of truth.
 - BullMQ job identity for speech is the stable PocketBase Task ID.
 - Upload bytes remain in the configured existing storage backend; do not introduce a separate voiceover storage tree.
-- The existing Upload create/update hook transitions completed Uploads into the normal `full_ingest` path.
+- The existing Upload create/update hook is the normal producer of `full_ingest`. The narration orchestrator additionally calls `TaskMutator.ensureFullIngestTask` after finalizing its Upload, so a swallowed PocketBase hook task-creation error cannot leave a completed narration Upload without an ingest task. The helper reuses active/latest-successful tasks and replaces only failed/canceled/missing attempts; the existing ingest orchestrator remains the only owner of Media creation.
 - The existing ingest orchestrator creates/reuses Media and fans out the existing processing tasks.
 - Task Details resolves the returned narration `uploadId` to Media by UploadRef and checks workspace ownership.
 - The existing multi-track timeline and FFmpeg render flow remain the only editing/export path.
