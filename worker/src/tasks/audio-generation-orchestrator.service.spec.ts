@@ -452,6 +452,29 @@ describe('AudioGenerationOrchestratorService', () => {
     }));
   });
 
+  it('does not downgrade a PROCESSING narration Upload after a permanent synthesis error', async () => {
+    uploadMutator.getFirstByFilter.mockResolvedValue({
+      id: 'upload-1',
+      name: 'narration-task-tts-1.wav',
+      size: 0,
+      status: UploadStatus.PROCESSING,
+      externalPath: 'uploads/workspace-1/upload-1/original.wav',
+      bytesUploaded: 0,
+      WorkspaceRef: 'workspace-1',
+      UserRef: 'user-1',
+    });
+    localEngine.synthesize.mockRejectedValue(
+      new LocalTtsEngineError('The previous synthesis outcome is unknown.')
+    );
+
+    await expect(
+      service.generate('task-tts-1', 'workspace-1', 'user-1', payload)
+    ).rejects.toThrow('outcome is unknown');
+
+    expect(uploadMutator.update).not.toHaveBeenCalled();
+    expect(storage.upload).not.toHaveBeenCalled();
+  });
+
   it('keeps the queued Upload when the runtime lock explicitly reports busy', async () => {
     localEngine.synthesize.mockRejectedValue(new LocalTtsEngineError('runtime busy', 503, true));
     await expect(service.generate('task-tts-1', 'workspace-1', 'user-1', payload))
