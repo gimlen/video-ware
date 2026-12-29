@@ -36,6 +36,9 @@ Exact runtime versions for PocketBase, Redis, and FFmpeg depend on the deploymen
 - The tracked `pb/pb_hooks/hook-uploads-create.pb.js` handles both Upload create and update events. A transition into `uploaded` creates a `full_ingest` task only when `externalPath` exists and `bytesUploaded >= size`.
 - Narration Upload reuse is scoped by workspace, user, and deterministic task-derived name. Retrying the same task preserves an existing `PROCESSING` or `READY` status instead of moving a completed Upload backward.
 - `IngestOrchestratorService` handles `full_ingest`: it idempotently creates/reuses Media and fans out the existing process-upload and label-detection tasks.
+- The dialog follows the created task through the existing `useTaskDetails` PocketBase realtime hook and displays queued/running/success/failed/canceled stage information without inventing a generation percentage.
+- Task Details resolves the returned narration `uploadId` to a Media record by `UploadRef`, checks workspace ownership, and exposes the generated audio Media route once the ordinary ingest path has created it.
+- The workspace Tasks type filter includes `generate_speech` (`Generate Voice-over`).
 - The timeline and FFmpeg render flow remain the existing source of truth for editing and export.
 
 ## Local AutoActor voiceover path
