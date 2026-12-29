@@ -116,7 +116,11 @@ export class AudioGenerationOrchestratorService {
         throw new LocalTtsEngineError('Local TTS response provenance is incomplete or inconsistent.');
       }
     } catch (error) {
-      if (error instanceof LocalTtsEngineError && !error.retryable) {
+      if (
+        error instanceof LocalTtsEngineError &&
+        !error.retryable &&
+        !error.outcomeUnknown
+      ) {
         await failQueuedUpload(error.message);
       }
       throw error;
