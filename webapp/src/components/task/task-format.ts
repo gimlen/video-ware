@@ -1,7 +1,7 @@
 /**
  * Pure formatters shared by the task list rows and the task details page.
  */
-import type { Task } from '@project/shared';
+import { TaskType, type Task } from '@project/shared';
 import { taskStatusValue } from './task-status-icon';
 
 /** Compact absolute timestamp, dropping the year when it is the current one. */
@@ -66,4 +66,14 @@ export function formatTaskJSON(value: unknown): string {
 /** `{ sourceType, sourceId }` rendered as a one-line label. */
 export function formatTaskSource(task: Task): string {
   return `${task.sourceType}: ${task.sourceId}`;
+}
+
+
+/** Resolve the normal Upload created by a completed local narration task. */
+export function generatedAudioUploadId(task: Task): string | null {
+  if (task.type !== TaskType.GENERATE_SPEECH || !task.result) return null;
+  const result = task.result as Record<string, unknown>;
+  return typeof result.uploadId === 'string' && result.uploadId.length > 0
+    ? result.uploadId
+    : null;
 }
