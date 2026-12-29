@@ -127,6 +127,9 @@ export enum TaskType {
   FULL_INGEST = 'full_ingest',
   CLEANUP = 'cleanup',
   INGEST_BACKFILL = 'ingest_backfill',
+  // Local TTS synthesis through the optional AutoActor service. The worker
+  // orchestrates this in-process and finalizes the result through Uploads.
+  GENERATE_SPEECH = 'generate_speech',
 }
 
 /**
