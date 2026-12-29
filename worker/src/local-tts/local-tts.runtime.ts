@@ -308,6 +308,7 @@ export class LocalTtsRuntimeService implements OnApplicationShutdown {
 
   private async listRuntimeFiles(runtimeDir: string): Promise<string[]> {
     const files: string[] = [];
+    const manifestPath = path.join(runtimeDir, 'runtime.manifest.json');
     const visit = async (directory: string): Promise<void> => {
       const entries = await fs.readdir(directory, { withFileTypes: true });
       for (const entry of entries) {
@@ -321,7 +322,7 @@ export class LocalTtsRuntimeService implements OnApplicationShutdown {
           await visit(entryPath);
           continue;
         }
-        if (entry.isFile() && entry.name !== 'runtime.manifest.json') {
+        if (entry.isFile() && entryPath !== manifestPath) {
           files.push(entryPath);
           continue;
         }
