@@ -547,15 +547,40 @@ export class LocalTtsEngineService {
   }
 
   private async replayCompleted(record: JournalRecord, artifactPath: string, voiceProfileId: string, modelRevision: string): Promise<LocalTtsSynthesisResult> {
-    if (!record.audioSha256 || !record.metadata) throw new LocalTtsEngineError('The completed TTS journal has no verified artifact metadata.');
+    if (!record.audioSha256 || !record.metadata) {
+      throw new LocalTtsEngineError(
+        'The completed TTS journal has no verified artifact metadata. Automatic regeneration is blocked.',
+        undefined,
+        false,
+        undefined,
+        true
+      );
+    }
     let audio: Buffer;
     try {
       audio = await readFile(artifactPath);
     } catch (error) {
-      throw new LocalTtsEngineError('The completed TTS artifact is missing; automatic regeneration is blocked.', undefined, false, { cause: error });
+      throw new LocalTtsEngineError(
+        'The completed TTS artifact is missing; automatic regeneration is blocked.',
+        undefined,
+        false,
+        { cause: error },
+        true
+      );
     }
     const actualSha = createHash('sha256').update(audio).digest('hex').toUpperCase();
-    const wav = inspectLocalTtsWav(audio);
+    let wav: WavMetadata;
+    try {
+      wav = inspectLocalTtsWav(audio);
+    } catch (error) {
+      throw new LocalTtsEngineError(
+        'The completed TTS artifact is not a valid WAV; automatic regeneration is blocked.',
+        undefined,
+        false,
+        { cause: error },
+        true
+      );
+    }
     if (actualSha !== record.audioSha256 || !sameWavMetadata(wav, record.metadata)) {
       throw new LocalTtsEngineError('The completed TTS artifact no longer matches its journal. Automatic regeneration is blocked.', undefined, false, undefined, true);
     }
