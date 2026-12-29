@@ -96,7 +96,7 @@ export class LocalTtsEngineService {
         !(reference.durationSeconds > 0 && reference.durationSeconds <= 30) ||
         !['audio/wav', 'audio/mpeg', 'audio/flac'].includes(reference.mimeType)
       ) {
-        throw new LocalTtsEngineError('The speaker reference must be a WAV/MP3 audio clip no longer than 30 seconds and 32 MiB.');
+        throw new LocalTtsEngineError('The speaker reference must be a WAV, MP3 or FLAC audio clip no longer than 30 seconds and 32 MiB.');
       }
       const actualReferenceSha256 = createHash('sha256')
         .update(reference.audio)
