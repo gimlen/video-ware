@@ -48,29 +48,39 @@ Requirements on the Windows x64 build machine:
 - Visual Studio 2022 with the Desktop development with C++ workload and MSVC x64 tools;
 - Vulkan SDK installed, with `VULKAN_SDK` set and `Include/vulkan/vulkan.h`, `Lib/vulkan-1.lib` and `Bin/glslc.exe` present.
 
-Run from the Video Ware repository root:
+Run from the Video Ware repository root.
+
+For a machine that already has the pinned runtime and model assets:
 
 ```powershell
 .\scripts\provision-local-tts.ps1 -DataDir "$PWD\data\local-tts"
 ```
 
-The script:
-1. Clones the `v1.2.0` source tag into the Video Ware data directory and verifies its exact commit and clean worktree.
+This path is local-only. It verifies the existing runtime/model state and does not require Git or contact an external repository.
+
+For the one-time bootstrap on a clean machine, network access must be explicitly enabled:
+
+```powershell
+.\scripts\provision-local-tts.ps1 -AllowNetworkBootstrap -DataDir "$PWD\data\local-tts"
+```
+
+The bootstrap then:
+1. Clones the exact `v1.2.0` llama.cpp source tag into the Video Ware data directory and verifies its exact commit and clean worktree.
 2. Configures CMake for the Vulkan backend and the `llama-server` target, then builds it with Visual Studio 2022.
 3. Copies the runtime files into the app-managed `runtime` directory and writes `runtime.manifest.json` with the exact engine version, commit, backend and executable SHA-256.
 4. Downloads the two BF16 model files from the pinned GGUF revision and verifies both expected SHA-256 values before moving them into `models`.
 5. Writes the model license/source notice alongside the weights.
 
-The script never overwrites an existing runtime/model file. If it finds a mismatched asset, incomplete staging directory, dirty source checkout or incompatible existing build directory, it stops and leaves the data in place for inspection. It can reuse a correctly provisioned runtime and verified model files.
+The script never overwrites an existing runtime/model file. If it finds a mismatched asset, incomplete staging directory, dirty source checkout or incompatible existing build directory, it stops and leaves the data in place for inspection.
 
-Initial provisioning needs network access to obtain the pinned source/model assets. After it completes, Worker generation does not need Internet access. The runtime binary, cloned engine source, model weights, journal, artifacts and logs remain under the local data root and are not committed to application Git.
+After the one-time bootstrap completes, Worker generation and repeat provisioning do not need Internet access. The runtime binary, engine source, model weights, journal, artifacts and logs remain under the local data root and are not committed to application Git.
 
 ## Runtime asset layout
 
 ```text
 <LOCAL_TTS_DATA_DIR>/
   source/
-    llama.cpp/                 # pinned source checkout, managed by provisioner
+    llama.cpp/                 # pinned source checkout, created only by explicit one-time bootstrap
   build/
     llama.cpp-v1.2.0-7b923e60/ # CMake build output/cache
   runtime/
