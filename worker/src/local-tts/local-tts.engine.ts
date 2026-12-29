@@ -34,7 +34,7 @@ interface JournalRecord {
 export interface LocalTtsSpeakerReference {
   mediaId: string;
   fileName: string;
-  mimeType: 'audio/wav' | 'audio/mpeg';
+  mimeType: 'audio/wav' | 'audio/mpeg' | 'audio/flac';
   audio: Buffer;
   sha256: string;
   durationSeconds: number;
@@ -94,7 +94,7 @@ export class LocalTtsEngineService {
         reference.audio.length === 0 ||
         reference.audio.length > 32 * 1024 * 1024 ||
         !(reference.durationSeconds > 0 && reference.durationSeconds <= 30) ||
-        !['audio/wav', 'audio/mpeg'].includes(reference.mimeType)
+        !['audio/wav', 'audio/mpeg', 'audio/flac'].includes(reference.mimeType)
       ) {
         throw new LocalTtsEngineError('The speaker reference must be a WAV/MP3 audio clip no longer than 30 seconds and 32 MiB.');
       }
