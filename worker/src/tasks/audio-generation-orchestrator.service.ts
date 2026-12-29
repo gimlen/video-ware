@@ -261,9 +261,22 @@ export class AudioGenerationOrchestratorService {
 
     const expectedPrefix = `uploads/${workspaceId}/${upload.id}/`;
     const storageSegments = upload.externalPath.split('/');
+    const storageFileName = storageSegments[3] || '';
+    // Storage keys are canonical POSIX-style keys. Backslashes are rejected
+    // because Windows path normalization treats them as separators even
+    // though String.split('/') does not. Keep the key to one filename under
+    // this exact Upload directory; never resolve nested paths from a record.
     if (
       !upload.externalPath.startsWith(expectedPrefix) ||
-      storageSegments.some((segment) => segment === '..' || segment === '')
+      upload.externalPath.includes('\\') ||
+      upload.externalPath.includes('\0') ||
+      storageSegments.length !== 4 ||
+      storageSegments[0] !== 'uploads' ||
+      storageSegments[1] !== workspaceId ||
+      storageSegments[2] !== upload.id ||
+      !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(storageFileName) ||
+      storageFileName === '.' ||
+      storageFileName === '..'
     ) {
       throw new LocalTtsEngineError(
         'Speaker reference Upload path does not match its workspace and Upload identity.'
