@@ -82,7 +82,7 @@ yarn test
 
 `yarn precommit` runs the repository's broad precommit workflow, including formatting/linting and builds. Inspect its script before running; do not use mutating commands as read-only checks.
 
-Webapp component tests use Vitest and Testing Library. There is no configured Playwright browser-test project in this branch; browser-level E2E remains a separate future verification gate.
+Webapp component tests use Vitest and Testing Library. There is no configured Playwright browser-test project in this branch; browser-level E2E remains a separate future verification gate. Owner-local checks are documented in [LOCAL_VERIFICATION.md](LOCAL_VERIFICATION.md) and run from `scripts/verify-local-tts.ps1` in each repository.
 
 ## Engineering playbook
 
