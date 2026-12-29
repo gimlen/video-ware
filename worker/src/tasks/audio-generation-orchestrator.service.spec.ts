@@ -261,6 +261,45 @@ describe('AudioGenerationOrchestratorService', () => {
     expect(localEngine.synthesize).not.toHaveBeenCalled();
   });
 
+  it('rejects Windows path separators and nested paths in speaker reference storage keys', async () => {
+    const maliciousPaths = [
+      'uploads/workspace-1/upload-reference-1/..\\..\\workspace-other\\upload\\original.mp3',
+      'uploads/workspace-1/upload-reference-1/nested/original.mp3',
+    ];
+    for (const externalPath of maliciousPaths) {
+      mediaMutator.getById.mockResolvedValue({
+        id: 'media-reference-1',
+        WorkspaceRef: 'workspace-1',
+        mediaType: MediaType.AUDIO,
+        duration: 8,
+        expand: {
+          UploadRef: {
+            id: 'upload-reference-1',
+            WorkspaceRef: 'workspace-1',
+            status: UploadStatus.READY,
+            size: 8,
+            bytesUploaded: 8,
+            storageBackend: StorageBackendType.LOCAL,
+            externalPath,
+          },
+        },
+      });
+
+      await expect(service.generate(
+        'task-tts-1',
+        'workspace-1',
+        'user-1',
+        { ...payload, referenceMediaId: 'media-reference-1' }
+      )).rejects.toThrow('Upload path does not match');
+
+      expect(storage.resolveFilePath).not.toHaveBeenCalled();
+      expect(localEngine.synthesize).not.toHaveBeenCalled();
+      vi.clearAllMocks();
+      storage.resolveFilePath.mockResolvedValue(path.join(referenceDir, 'speaker-reference.mp3'));
+      storage.cleanup.mockResolvedValue(undefined);
+    }
+  });
+
   it('rejects speaker reference bytes that do not match the finalized Upload size', async () => {
     const referenceBytes = Buffer.from([0x49, 0x44, 0x33, 0x04, 0, 0, 0, 0]);
     const referencePath = path.join(referenceDir, 'speaker-reference.mp3');
