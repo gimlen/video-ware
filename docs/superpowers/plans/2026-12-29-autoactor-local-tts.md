@@ -193,4 +193,4 @@ The uploaded playbook was selectively adapted. The archive itself was not copied
 5. Find the generated Media in the browser, place it on the existing timeline, preview, and render through FFmpeg.
 6. Verify same-ID replay and no duplicate synthesis/Media after a simulated or observed unknown outcome.
 
-**Never merge based on tests merely being present.** PR #1 remains draft until repository checks execute successfully, the live owner acceptance list is complete, residual risks are recorded, and the owner explicitly authorizes merge.
+**Never merge based on tests merely being present.** PR #1 remains draft until the owner-local checks pass on the exact feature HEADs, the live owner acceptance list is complete, residual risks are recorded, and the owner explicitly authorizes merge.
