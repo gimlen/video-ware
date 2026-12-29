@@ -124,6 +124,14 @@ export class TaskEnqueuerService implements OnApplicationBootstrap {
       return;
     }
 
+    // generate_speech is an in-process local-runtime operation rather than a
+    // BullMQ flow. It owns task status and writes its WAV as a normal Upload,
+    // allowing the existing full_ingest hook to create Audio Media.
+    if ((task.type as TaskType) === TaskType.GENERATE_SPEECH) {
+      await this.audioGenerationOrchestrator.orchestrate(task);
+      return;
+    }
+
     // cleanup is also an in-process orchestration task (no BullMQ flow): it runs
     // maintenance — MediaRef backfill, stale-file pruning, Artifacts (orphaned
     // blob) reaping, and stale working-dir removal — and owns its own status.
