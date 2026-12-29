@@ -147,13 +147,14 @@ describe('LocalTtsRuntimeService', () => {
     await writeFile(
       path.join(runtimeDir, 'runtime.manifest.json'),
       JSON.stringify({
-        schemaVersion: 1,
+        schemaVersion: 2,
         engine: 'llama.cpp',
         version: 'v1.2.0',
         commit: ENGINE_COMMIT,
         backend: 'Vulkan',
         executable: 'llama-server.exe',
         executableSha256,
+        runtimeFiles: { 'llama-server.exe': executableSha256 },
         builtAtUtc: new Date().toISOString(),
       })
     );
@@ -179,6 +180,77 @@ describe('LocalTtsRuntimeService', () => {
     await guarded.onApplicationShutdown();
   });
 
+  it('rejects a modified runtime DLL even when the executable hash is unchanged', async () => {
+    const runtimeDir = path.join(dataDir, 'runtime');
+    const modelsDir = path.join(dataDir, 'models');
+    await mkdir(runtimeDir, { recursive: true });
+    await mkdir(modelsDir, { recursive: true });
+
+    const executablePath = path.join(runtimeDir, 'llama-server.exe');
+    const dllPath = path.join(runtimeDir, 'ggml-vulkan.dll');
+    const modelPath = path.join(modelsDir, 'VoxCPM2-BF16.gguf');
+    const mmprojPath = path.join(modelsDir, 'mmproj-VoxCPM2-BF16.gguf');
+
+    const executable = Buffer.from('fake-executable');
+    const dll = Buffer.from('fake-vulkan-dll');
+    const model = Buffer.from('model-fixture');
+    const mmproj = Buffer.from('mmproj-fixture');
+    await writeFile(executablePath, executable);
+    await writeFile(dllPath, dll);
+    await writeFile(modelPath, model);
+    await writeFile(mmprojPath, mmproj);
+
+    const executableSha256 = createHash('sha256').update(executable).digest('hex');
+    const dllSha256 = createHash('sha256').update(dll).digest('hex');
+    await writeFile(
+      path.join(runtimeDir, 'runtime.manifest.json'),
+      JSON.stringify({
+        schemaVersion: 2,
+        engine: 'llama.cpp',
+        version: 'v1.2.0',
+        commit: ENGINE_COMMIT,
+        backend: 'Vulkan',
+        executable: 'llama-server.exe',
+        executableSha256,
+        runtimeFiles: {
+          'llama-server.exe': executableSha256,
+          'ggml-vulkan.dll': dllSha256,
+        },
+        builtAtUtc: new Date().toISOString(),
+      })
+    );
+
+    const config = {
+      get: vi.fn((key: string, fallback?: unknown) => {
+        const values: Record<string, unknown> = {
+          'localTts.enabled': true,
+          'localTts.dataDir': dataDir,
+          'localTts.executablePath': executablePath,
+          'localTts.modelPath': modelPath,
+          'localTts.mmprojPath': mmprojPath,
+          'localTts.engineCommit': ENGINE_COMMIT,
+          'localTts.engineVersion': 'v1.2.0',
+          'localTts.requiredBackend': 'Vulkan',
+          'localTts.modelSha256': createHash('sha256').update(model).digest('hex'),
+          'localTts.mmprojSha256': createHash('sha256').update(mmproj).digest('hex'),
+        };
+        return values[key] ?? fallback;
+      }),
+    };
+    const guarded = new LocalTtsRuntimeService(config as unknown as ConfigService);
+
+    const internals = guarded as unknown as {
+      verifyProvisionedAssets(): Promise<void>;
+    };
+    await internals.verifyProvisionedAssets();
+
+    await writeFile(dllPath, Buffer.from('tampered-vulkan-dll'));
+    await expect(internals.verifyProvisionedAssets()).rejects.toThrow(
+      'local TTS runtime file SHA-256 does not match runtime.manifest.json'
+    );
+    await guarded.onApplicationShutdown();
+  });
+
   it('refuses a second Worker process that tries to own the same runtime data directory', async () => {
     const runtimeDir = path.join(dataDir, 'runtime');
     const modelsDir = path.join(dataDir, 'models');
@@ -198,9 +270,12 @@ describe('LocalTtsRuntimeService', () => {
     await writeFile(
       path.join(runtimeDir, 'runtime.manifest.json'),
       JSON.stringify({
-        schemaVersion: 1, engine: 'llama.cpp', version: 'v1.2.0',
+        schemaVersion: 2, engine: 'llama.cpp', version: 'v1.2.0',
         commit: ENGINE_COMMIT, backend: 'Vulkan', executable: 'llama-server.exe',
         executableSha256: createHash('sha256').update(executable).digest('hex'),
+        runtimeFiles: {
+          'llama-server.exe': createHash('sha256').update(executable).digest('hex'),
+        },
         builtAtUtc: new Date().toISOString(),
       })
     );
