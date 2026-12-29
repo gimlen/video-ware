@@ -78,6 +78,11 @@ export class LocalTtsRuntimeService implements OnApplicationShutdown {
     await fs.mkdir(logDir, { recursive: true });
     const logPath = path.join(logDir, 'llama-server.log');
     await this.acquireRuntimeOwnershipLock();
+    // Readiness must be tied to a successful bind by this exact child
+    // process, not merely to any pre-existing listener on the configured port.
+    // Truncate under the exclusive runtime lock so an old log cannot satisfy
+    // the listener marker after a restart.
+    await fs.writeFile(logPath, '', { flag: 'w' });
     const gpuLayers = this.configService.get<number>('localTts.gpuLayers', 99);
     const port = this.configService.get<number>('localTts.port', 38881);
     const args = [
@@ -87,6 +92,7 @@ export class LocalTtsRuntimeService implements OnApplicationShutdown {
       '--port', String(port),
       '--n-gpu-layers', String(gpuLayers),
       '--parallel', '1',
+      '--log-verbosity', '3',
       '--log-file', logPath,
       '--log-colors', 'off',
     ];
@@ -247,7 +253,9 @@ export class LocalTtsRuntimeService implements OnApplicationShutdown {
   private async waitForReady(child: ChildProcess): Promise<void> {
     const timeoutMs = this.configService.get<number>('localTts.startupTimeoutMs', 180000);
     const deadline = Date.now() + timeoutMs;
-    let lastFailure = 'health endpoint has not become ready';
+    const logPath = path.join(this.dataDir, 'logs', 'llama-server.log');
+    const listenerMarker = 'listening on ' + this.baseUrl.origin;
+    let lastFailure = 'the managed process has not confirmed that it bound the expected listener';
     while (Date.now() < deadline) {
       if (
         child.exitCode !== null ||
@@ -258,6 +266,23 @@ export class LocalTtsRuntimeService implements OnApplicationShutdown {
         throw new LocalTtsEngineError(
           this.processError || 'llama-server exited before becoming ready.'
         );
+      }
+
+      // llama.cpp v1.2.0 logs the address only after bind/listen succeeds.
+      // A healthy server already running on the port is not evidence that
+      // this Worker's child owns it, even if it happens to serve the same model.
+      try {
+        const log = await fs.readFile(logPath, 'utf8');
+        if (!log.includes(listenerMarker)) {
+          lastFailure = 'the managed child has not logged a successful bind for ' + this.baseUrl.origin;
+          await delay(500);
+          continue;
+        }
+      } catch (error) {
+        lastFailure = 'could not read the managed runtime log: ' +
+          (error instanceof Error ? error.message : String(error));
+        await delay(500);
+        continue;
       }
 
       try {
