@@ -10,7 +10,7 @@ $ProgressPreference = 'SilentlyContinue'
 
 $script:EngineVersion = 'v1.2.0'
 $script:EngineCommit = '7b923e60af99239b876f33c192b736623ab573cf'
-$script:ModelRevision = '7ea3060'
+$script:ModelRevision = '7ea3060b0878d56dc14325b24daadd18de7a943c'
 $script:ModelRepo = 'ggml-org/VoxCPM2-GGUF'
 $script:ModelName = 'VoxCPM2-BF16.gguf'
 $script:ModelSha256 = '64443012f0818a4397af4834d0203414103f97b2f8d3508f34a77f750d796eb8'
