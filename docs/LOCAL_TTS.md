@@ -121,7 +121,7 @@ The `llama-server` process binds to `127.0.0.1` and is launched by the worker wi
 6. The worker starts or reuses its managed `llama-server` process, waits for `/health`, then checks `/props` reports the exact pinned model path before submitting narration. A healthy response from another process on the local port is not accepted.
 7. The result is checked as RIFF/WAVE PCM16 mono 48 kHz, bounded by the configured maximum, and saved with SHA-256 and provenance.
 8. The existing orchestrator writes the artifact through `StorageService` and finalizes an ordinary Upload.
-9. The existing Upload hook and `full_ingest` pipeline create/reuse the normal audio Media record. The existing timeline and FFmpeg render remain authoritative.
+9. The existing Upload hook remains the normal producer of `full_ingest`. After Upload finalization, the narration orchestrator also calls the idempotent `TaskMutator.ensureFullIngestTask` fallback: it reuses an active/latest successful task, or creates a new task after a failed/canceled/missing attempt. This closes the hook's logged-and-swallowed task-creation failure path without creating Media directly. The existing ingest orchestrator remains the only owner of Media creation; the existing timeline and FFmpeg render remain authoritative.
 
 ## Idempotency, locking and crash recovery
 
