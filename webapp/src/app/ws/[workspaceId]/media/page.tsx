@@ -39,9 +39,11 @@ import pb from '@/lib/pocketbase-client';
 import { qk } from '@/lib/query-keys';
 import { MediaService } from '@/services/media';
 import { toast } from 'sonner';
+import { GenerateVoiceoverDialog } from '@/components/media/generate-voiceover-dialog';
 
 function MediaPageContent() {
   const { currentWorkspace } = useWorkspace();
+  const { user } = useAuth();
   const processingMedia = useProcessingMedia(currentWorkspace?.id);
   const router = useRouter();
   const pathname = usePathname();
@@ -356,12 +358,20 @@ function MediaPageContent() {
               Browse and manage your processed media in {currentWorkspace.name}
             </p>
           </div>
-          <Link
-            href={`/ws/${currentWorkspace.id}/uploads`}
-            className="sm:shrink-0"
-          >
-            <Button className="w-full sm:w-auto">Upload New Files</Button>
-          </Link>
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:shrink-0">
+            {user ? (
+              <GenerateVoiceoverDialog
+                workspaceId={currentWorkspace.id}
+                userId={user.id}
+              />
+            ) : null}
+            <Link
+              href={`/ws/${currentWorkspace.id}/uploads`}
+              className="sm:shrink-0"
+            >
+              <Button className="w-full sm:w-auto">Upload New Files</Button>
+            </Link>
+          </div>
         </div>
       </div>
 
