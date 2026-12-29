@@ -67,7 +67,7 @@ For the one-time bootstrap on a clean machine, network access must be explicitly
 The bootstrap then:
 1. Clones the exact `v1.2.0` llama.cpp source tag into the Video Ware data directory and verifies its exact commit and clean worktree.
 2. Configures CMake for the Vulkan backend and the `llama-server` target, then builds it with Visual Studio 2022.
-3. Copies the runtime files into the app-managed `runtime` directory and writes `runtime.manifest.json` with the exact engine version, commit, backend and executable SHA-256.
+3. Copies the runtime files into the app-managed `runtime` directory and writes `runtime.manifest.json` with the exact engine version, commit, backend, executable SHA-256 and SHA-256 for every runtime file (including DLL dependencies).
 4. Downloads the two BF16 model files from the pinned GGUF revision and verifies both expected SHA-256 values before moving them into `models`.
 5. Writes the model license/source notice alongside the weights.
 
@@ -85,7 +85,7 @@ After the one-time bootstrap completes, Worker generation and repeat provisionin
     llama.cpp-v1.2.0-7b923e60/ # CMake build output/cache
   runtime/
     llama-server.exe
-    runtime.manifest.json
+    runtime.manifest.json          # schema v2: hash manifest for every runtime file
     LLAMA-CPP-LICENSE.txt
     ...runtime DLLs...
   models/
