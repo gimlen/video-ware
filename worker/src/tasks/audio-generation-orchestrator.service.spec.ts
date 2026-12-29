@@ -173,8 +173,8 @@ describe('AudioGenerationOrchestratorService', () => {
   });
 
   it('loads a workspace-owned WAV/MP3 Media reference and passes its hash to VoxCPM2', async () => {
-    const referenceBytes = Buffer.from([0x49, 0x44, 0x33, 0x04, 0, 0, 0, 0]);
-    const referencePath = path.join(referenceDir, 'speaker-reference.mp3');
+    const referenceBytes = Buffer.from([0x66, 0x4c, 0x61, 0x43, 0, 0, 0, 0]);
+    const referencePath = path.join(referenceDir, 'speaker-reference.flac');
     await writeFile(referencePath, referenceBytes);
     const referenceUpload = {
       id: 'upload-reference-1',
@@ -184,7 +184,7 @@ describe('AudioGenerationOrchestratorService', () => {
       size: referenceBytes.length,
       bytesUploaded: referenceBytes.length,
       storageBackend: StorageBackendType.LOCAL,
-      externalPath: 'uploads/workspace-1/upload-reference-1/original.mp3',
+      externalPath: 'uploads/workspace-1/upload-reference-1/original.flac',
     };
     mediaMutator.getById.mockResolvedValue({
       id: 'media-reference-1',
@@ -222,8 +222,8 @@ describe('AudioGenerationOrchestratorService', () => {
       { ...payload, referenceMediaId: 'media-reference-1' },
       expect.objectContaining({
         mediaId: 'media-reference-1',
-        fileName: 'speaker-reference.mp3',
-        mimeType: 'audio/mpeg',
+        fileName: 'speaker-reference.flac',
+        mimeType: 'audio/flac',
         sha256: expectedSha,
       })
     );
