@@ -43,6 +43,18 @@ const voiceCatalog = {
   ],
 };
 
+const voiceReferences = {
+  contract: 'video-ware.local-tts.references.v1',
+  workspaceId: 'workspace-1',
+  references: [
+    {
+      id: 'media-speaker-1',
+      name: 'Speaker sample',
+      durationSeconds: 8,
+    },
+  ],
+};
+
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
@@ -89,7 +101,16 @@ describe('GenerateVoiceoverDialog', () => {
     mocks.taskDetails.isLoading = false;
     mocks.taskDetails.error = null;
     mocks.createGenerateSpeechTask.mockResolvedValue({ id: 'task-voice-1' });
-    vi.mocked(fetch).mockResolvedValue(jsonResponse(voiceCatalog));
+    vi.mocked(fetch).mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.startsWith('/api-next/local-tts/references?')) {
+        return jsonResponse(voiceReferences);
+      }
+      if (url === '/api-next/local-tts/voices') {
+        return jsonResponse(voiceCatalog);
+      }
+      throw new Error(`Unexpected local TTS fetch: ${url}`);
+    });
   });
 
   it('loads Video Ware voice presets, queues a task, and follows task status changes', async () => {
@@ -176,6 +197,46 @@ describe('GenerateVoiceoverDialog', () => {
     ).toBeInTheDocument();
   });
 
+  it('submits a workspace audio Media ID as the speaker reference', async () => {
+    render(
+      <GenerateVoiceoverDialog workspaceId="workspace-1" userId="user-1" />
+    );
+    const dialog = await openDialog();
+
+    const referenceSelect = within(dialog).getByLabelText(/speaker reference/i);
+    fireEvent.pointerDown(referenceSelect, { button: 0 });
+    fireEvent.click(await screen.findByRole('option', { name: /Speaker sample/ }));
+
+    fireEvent.change(within(dialog).getByLabelText(/narration text/i), {
+      target: { value: 'A narration with a cloned speaker.' },
+    });
+    const submit = within(dialog).getByRole('button', {
+      name: /generate voice-over/i,
+    });
+    await waitFor(() => expect(submit).toBeEnabled());
+    fireEvent.click(submit);
+
+    await waitFor(() => {
+      expect(mocks.createGenerateSpeechTask).toHaveBeenCalledWith(
+        'workspace-1',
+        'user-1',
+        expect.objectContaining({
+          text: 'A narration with a cloned speaker.',
+          voiceProfileId: 'clear-narrator',
+          referenceMediaId: 'media-speaker-1',
+        })
+      );
+    });
+    expect(fetch).toHaveBeenCalledWith(
+      '/api-next/local-tts/references?workspaceId=workspace-1',
+      expect.objectContaining({
+        method: 'GET',
+        cache: 'no-store',
+        headers: { Authorization: 'Bearer test-token' },
+      })
+    );
+  });
+
   it('loads the Video Ware-owned preset catalogue without requiring a second runtime service', async () => {
     render(
       <GenerateVoiceoverDialog workspaceId="workspace-1" userId="user-1" />
@@ -183,7 +244,7 @@ describe('GenerateVoiceoverDialog', () => {
     const dialog = await openDialog();
     fireEvent.pointerDown(within(dialog).getByRole('combobox'), { button: 0 });
     expect(await screen.findByRole('option', { name: /Clear narrator/ })).toBeInTheDocument();
-    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch).toHaveBeenCalledTimes(2);
     expect(fetch).toHaveBeenCalledWith(
       '/api-next/local-tts/voices',
       expect.objectContaining({ method: 'GET', cache: 'no-store' })
