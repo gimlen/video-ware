@@ -3,7 +3,7 @@ import { StorageBackendType, UploadStatus } from '@project/shared';
 import { AudioGenerationOrchestratorService } from './audio-generation-orchestrator.service';
 import { PocketBaseService } from '../shared/services/pocketbase.service';
 import { StorageService } from '../shared/services/storage.service';
-import { AutoActorTtsClient } from '../local-tts/autoactor-tts.client';
+import { AutoActorTtsClient, AutoActorTtsClientError } from '../local-tts/autoactor-tts.client';
 import { ConfigService } from '@nestjs/config';
 
 describe('AudioGenerationOrchestratorService', () => {
@@ -192,5 +192,66 @@ describe('AudioGenerationOrchestratorService', () => {
 
     expect(storage.upload).not.toHaveBeenCalled();
     expect(autoActor.synthesize.mock.calls[0][0].requestId).toBe('task-tts-1');
+  });
+
+
+  it('marks a queued Upload FAILED when AutoActor rejects a permanent request', async () => {
+    autoActor.synthesize.mockRejectedValue(
+      new AutoActorTtsClientError('voice profile is not approved', 409)
+    );
+
+    await expect(
+      service.generate('task-tts-1', 'workspace-1', 'user-1', payload)
+    ).rejects.toThrow('voice profile is not approved');
+
+    expect(uploadMutator.update).toHaveBeenCalledWith(
+      'upload-1',
+      expect.objectContaining({
+        status: UploadStatus.FAILED,
+        errorMessage: 'voice profile is not approved',
+      })
+    );
+    expect(storage.upload).not.toHaveBeenCalled();
+  });
+
+  it('leaves a queued Upload retryable after a transport failure with unknown outcome', async () => {
+    autoActor.synthesize.mockRejectedValue(
+      new AutoActorTtsClientError(
+        'request outcome unknown',
+        undefined,
+        undefined,
+        true
+      )
+    );
+
+    await expect(
+      service.generate('task-tts-1', 'workspace-1', 'user-1', payload)
+    ).rejects.toThrow('request outcome unknown');
+
+    expect(uploadMutator.update).not.toHaveBeenCalled();
+    expect(storage.upload).not.toHaveBeenCalled();
+  });
+
+  it('does not downgrade an already-uploaded record when the request journal later conflicts', async () => {
+    uploadMutator.getFirstByFilter.mockResolvedValue({
+      id: 'upload-1',
+      name: 'narration-task-tts-1.wav',
+      size: synthesis.audio.length,
+      status: UploadStatus.UPLOADED,
+      externalPath: 'uploads/workspace-1/upload-1/original.wav',
+      bytesUploaded: synthesis.audio.length,
+      WorkspaceRef: 'workspace-1',
+      UserRef: 'user-1',
+    });
+    autoActor.synthesize.mockRejectedValue(
+      new AutoActorTtsClientError('request journal conflict', 409)
+    );
+
+    await expect(
+      service.generate('task-tts-1', 'workspace-1', 'user-1', payload)
+    ).rejects.toThrow('request journal conflict');
+
+    expect(uploadMutator.update).not.toHaveBeenCalled();
+    expect(storage.upload).not.toHaveBeenCalled();
   });
 });
