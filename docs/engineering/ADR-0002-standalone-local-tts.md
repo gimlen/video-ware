@@ -33,7 +33,7 @@ Model package:
 
 The versioned upstream TTS documentation lists VoxCPM2, voice design from a leading natural-language description and speaker-WAV cloning. The `llama-tts` CLI is explicitly a playground, not production-ready; the selected interface is the worker-supervised server process.
 
-`scripts/provision-local-tts.ps1` has been added. It checks Git/CMake/Visual Studio/Vulkan prerequisites, fetches the pinned llama.cpp tag, verifies the exact commit and clean source state, builds only `llama-server` with Vulkan, writes a runtime manifest with executable SHA-256, downloads both model files and verifies their fixed SHA-256 values. The script is code-complete enough for owner execution but has not yet been run on the target workstation.
+`scripts/provision-local-tts.ps1` has been added. It checks the Windows/CMake/Visual Studio/Vulkan prerequisites only when a runtime build is actually needed; repeat verification of an already-provisioned runtime and model set is local-only. Missing pinned llama.cpp source or model assets never trigger network access by default: the one-time bootstrap requires the explicit `-AllowNetworkBootstrap` switch. The script then verifies the exact llama.cpp commit and clean source state, builds only `llama-server` with Vulkan, writes a runtime manifest with executable SHA-256, downloads both model files and verifies their fixed SHA-256 values. The script is code-complete enough for owner execution but has not yet been run on the target workstation.
 
 ## Dependency and offline policy
 
@@ -74,15 +74,16 @@ Trade-offs: initial provisioning requires Git, CMake, Visual Studio 2022 C++ too
 ## Acceptance gates
 
 1. No source or runtime code path requires AutoActor or `autoactor.tts.v1`.
-2. Video Ware identifies missing/incompatible runtime/model assets without contacting another project.
-3. The provisioning script builds the pinned Vulkan runtime, verifies executable/model hashes and records license notices.
-4. An operator can provision once, disable network access and still generate.
-5. Worker owns inference process startup, readiness, bounded lifecycle and shutdown.
-6. Video Ware voice-direction presets and existing workspace WAV/MP3/FLAC speaker references work; the worker rejects wrong-workspace, non-audio, unsupported or malformed references and binds reference Media ID/SHA-256 to the request journal.
-7. Same-Task replay, changed-payload conflict, crash recovery, lock collision and unknown-outcome paths are tested.
-8. The WAV becomes exactly one normal Upload, then exactly one Media record through the existing ingest pipeline.
-9. The result can be used by the current timeline and FFmpeg render path.
-10. Focused/full repository tests and live VoxCPM2/Vulkan acceptance are recorded on the owner workstation.
+2. Repeat local-TTS provisioning is offline by default; external source/model bootstrap requires the explicit `-AllowNetworkBootstrap` flag.
+3. Video Ware identifies missing/incompatible runtime/model assets without contacting another project.
+4. The provisioning script builds the pinned Vulkan runtime, verifies executable/model hashes and records license notices.
+5. An operator can provision once, disable network access and still generate.
+6. Worker owns inference process startup, readiness, bounded lifecycle and shutdown.
+7. Video Ware voice-direction presets and existing workspace WAV/MP3/FLAC speaker references work; the worker rejects wrong-workspace, non-audio, unsupported or malformed references and binds reference Media ID/SHA-256 to the request journal.
+8. Same-Task replay, changed-payload conflict, crash recovery, lock collision and unknown-outcome paths are tested.
+9. The WAV becomes exactly one normal Upload, then exactly one Media record through the existing ingest pipeline.
+10. The result can be used by the current timeline and FFmpeg render path.
+11. Focused/full repository tests and live VoxCPM2/Vulkan acceptance are recorded on the owner workstation.
 
 ## References
 
