@@ -128,6 +128,8 @@ try {
         if ($LASTEXITCODE -gt 1) {
             throw "git grep failed with exit code $LASTEXITCODE."
         }
+        # git grep uses exit code 1 for the expected "no matches" result.
+        $global:LASTEXITCODE = 0
         Write-Output 'PASS: no AutoActor runtime dependency markers under worker/webapp/shared/scripts.'
     }) -and $allPassed
 
