@@ -250,10 +250,12 @@ export class AudioGenerationOrchestratorService {
       ? { mimeType: 'audio/wav' as const, fileName: 'speaker-reference.wav' }
       : extension === '.mp3'
         ? { mimeType: 'audio/mpeg' as const, fileName: 'speaker-reference.mp3' }
-        : undefined;
+        : extension === '.flac'
+          ? { mimeType: 'audio/flac' as const, fileName: 'speaker-reference.flac' }
+          : undefined;
     if (!format) {
       throw new LocalTtsEngineError(
-        'Speaker reference must be an uploaded WAV or MP3 file.'
+        'Speaker reference must be an uploaded WAV, MP3 or FLAC file.'
       );
     }
 
@@ -286,7 +288,7 @@ export class AudioGenerationOrchestratorService {
       const maximumBytes = 32 * 1024 * 1024;
       if (!fileStat.isFile() || fileStat.size <= 0 || fileStat.size > maximumBytes) {
         throw new LocalTtsEngineError(
-          'Speaker reference file must be a non-empty WAV/MP3 no larger than 32 MiB.'
+          'Speaker reference file must be a non-empty WAV/MP3/FLAC no larger than 32 MiB.'
         );
       }
       if (
@@ -312,7 +314,11 @@ export class AudioGenerationOrchestratorService {
         audio.length >= 4 &&
         ((audio.toString('ascii', 0, 3) === 'ID3') ||
           (audio[0] === 0xff && (audio[1] & 0xe0) === 0xe0));
-      if (!validWav && !validMp3) {
+      const validFlac =
+        format.mimeType === 'audio/flac' &&
+        audio.length >= 4 &&
+        audio.toString('ascii', 0, 4) === 'fLaC';
+      if (!validWav && !validMp3 && !validFlac) {
         throw new LocalTtsEngineError(
           'Speaker reference bytes do not match the stored WAV/MP3 file extension.'
         );
