@@ -7,7 +7,7 @@ import {
   type GenerateSpeechPayload,
   type Upload,
 } from '@project/shared';
-import { AutoActorTtsClient } from '../local-tts/autoactor-tts.client';
+import { AutoActorTtsClient, AutoActorTtsClientError } from '../local-tts/autoactor-tts.client';
 import { PocketBaseService } from '../shared/services/pocketbase.service';
 import { StorageService } from '../shared/services/storage.service';
 import { generateStoragePath } from '@project/shared/storage';
@@ -56,39 +56,71 @@ export class AudioGenerationOrchestratorService {
       });
     }
 
+    const failQueuedUpload = async (reason: string): Promise<void> => {
+      // Preserve an already-uploaded record; it may already be visible to the
+      // normal ingest pipeline from a previous successful storage write.
+      if (upload.status === UploadStatus.UPLOADED || upload.status === UploadStatus.READY) {
+        return;
+      }
+      try {
+        await this.pocketbaseService.uploadMutator.update(upload.id, {
+          status: UploadStatus.FAILED,
+          errorMessage: reason.slice(0, 2_000),
+        });
+      } catch (updateError) {
+        this.logger.error(
+          `Could not mark failed narration Upload ${upload.id}: ${updateError instanceof Error ? updateError.message : String(updateError)}`
+        );
+      }
+    };
+
     const storagePath = generateStoragePath(workspaceId, upload.id, 'wav');
     if (upload.externalPath && upload.externalPath !== storagePath) {
-      throw new Error(
+      const error = new AutoActorTtsClientError(
         'Upload storage path does not match its deterministic task path'
       );
+      await failQueuedUpload(error.message);
+      throw error;
     }
 
     // The task ID is the idempotency key. On a network timeout, the worker
     // retries with this same ID; AutoActor replays a completed result or
     // refuses an unknown/incomplete attempt without synthesizing again.
-    const synthesis = await this.autoActorTtsClient.synthesize({
-      requestId: taskId,
-      text: payload.text,
-      voiceProfileId: payload.voiceProfileId,
-      seed: payload.seed,
-      ...(payload.instruction !== undefined
-        ? { instruction: payload.instruction }
-        : {}),
-      ...(payload.generationParameters
-        ? { generationParameters: payload.generationParameters }
-        : {}),
-    });
+    let synthesis: Awaited<ReturnType<AutoActorTtsClient['synthesize']>>;
+    try {
+      synthesis = await this.autoActorTtsClient.synthesize({
+        requestId: taskId,
+        text: payload.text,
+        voiceProfileId: payload.voiceProfileId,
+        seed: payload.seed,
+        ...(payload.instruction !== undefined
+          ? { instruction: payload.instruction }
+          : {}),
+        ...(payload.generationParameters
+          ? { generationParameters: payload.generationParameters }
+          : {}),
+      });
 
-    if (synthesis.audio.length <= 0) {
-      throw new Error('AutoActor returned an empty WAV artifact');
-    }
-    if (
-      synthesis.requestId !== taskId ||
-      synthesis.voiceProfileId !== payload.voiceProfileId ||
-      !/^[0-9A-F]{64}$/.test(synthesis.audioSha256) ||
-      !/^[0-9A-F]{64}$/.test(synthesis.referenceSha256)
-    ) {
-      throw new Error('AutoActor response provenance is incomplete or inconsistent');
+      if (synthesis.audio.length <= 0) {
+        throw new AutoActorTtsClientError(
+          'AutoActor returned an empty WAV artifact'
+        );
+      }
+      if (
+        synthesis.requestId !== taskId ||
+        synthesis.voiceProfileId !== payload.voiceProfileId ||
+        !/^[0-9A-F]{64}$/.test(synthesis.audioSha256) ||
+        !/^[0-9A-F]{64}$/.test(synthesis.referenceSha256)
+      ) {
+        throw new AutoActorTtsClientError(
+          'AutoActor response provenance is incomplete or inconsistent'
+        );
+      }
+    } catch (error) {
+      if (error instanceof AutoActorTtsClientError && !error.retryable) {
+        await failQueuedUpload(error.message);
+      }
+      throw error;
     }
 
     const storageType = this.configService.get<StorageBackendType>(
