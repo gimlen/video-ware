@@ -119,7 +119,7 @@ After the one-time bootstrap completes, Worker generation and repeat provisionin
 
 The engine version/commit, model revision/hashes and required backend are pinned in Video Ware source code, not user-overridable environment values. Worker validates `runtime.manifest.json`, executable SHA-256, model SHA-256 and mmproj SHA-256 before launching inference.
 
-The `llama-server` process binds to `127.0.0.1` and is launched by the worker without a shell. The browser does not call it. Do not map the port to a public interface or expose it through a reverse proxy.
+The `llama-server` process binds to `127.0.0.1`, is launched by the worker without a shell, and is started with llama.cpp's `--offline` mode. The browser does not call it. Do not map the port to a public interface or expose it through a reverse proxy.
 
 ## Task and media lifecycle
 
