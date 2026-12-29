@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createHash } from 'node:crypto';
 import { AutoActorTtsClient, inspectPcm16Mono48kWav } from './autoactor-tts.client';
 
@@ -94,6 +94,10 @@ describe('AutoActorTtsClient', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
     config.get.mockClear();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
   });
 
   it('accepts only a WAV whose response contract, request ID, metadata and SHA match', async () => {
