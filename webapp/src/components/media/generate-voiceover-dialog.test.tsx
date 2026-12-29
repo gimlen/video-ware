@@ -36,8 +36,8 @@ const voiceCatalog = {
   runtimeManagedByWorker: true,
   profiles: [
     {
-      id: 'voice-main',
-      name: 'Main narrator',
+      id: 'clear-narrator',
+      name: 'Clear narrator',
       language: 'en',
     },
   ],
@@ -92,7 +92,7 @@ describe('GenerateVoiceoverDialog', () => {
     vi.mocked(fetch).mockResolvedValue(jsonResponse(voiceCatalog));
   });
 
-  it('loads approved voices, queues a task, and follows task status changes', async () => {
+  it('loads Video Ware voice presets, queues a task, and follows task status changes', async () => {
     mocks.taskDetails.task = makeTask('queued');
 
     const view = render(
@@ -133,7 +133,7 @@ describe('GenerateVoiceoverDialog', () => {
       'user-1',
       {
         text: 'A short narration.',
-        voiceProfileId: 'voice-main',
+        voiceProfileId: 'clear-narrator',
         seed: 42,
         instruction: 'Calm documentary delivery',
       }
@@ -181,7 +181,7 @@ describe('GenerateVoiceoverDialog', () => {
       <GenerateVoiceoverDialog workspaceId="workspace-1" userId="user-1" />
     );
     const dialog = await openDialog();
-    expect(within(dialog).getByRole('option', { name: /Main narrator/ })).toBeInTheDocument();
+    expect(within(dialog).getByRole('option', { name: /Clear narrator/ })).toBeInTheDocument();
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(fetch).toHaveBeenCalledWith(
       '/api-next/local-tts/voices',
