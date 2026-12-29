@@ -65,7 +65,7 @@ The user does not maintain or launch a second app/service. Initial provisioning 
 - The worker launches the engine with an argument array and `shell: false`; the engine listener binds to `127.0.0.1` only.
 - The stable Task ID is the local synthesis idempotency key. A deterministic fingerprint covers normalized text, voice preset, instruction, seed, parameters, engine revision and model revision.
 - A `running` journal record is written before synthesis. A matching completed request replays only when the stored artifact SHA and WAV metadata still match.
-- Changed payloads, corrupt journals, orphaned artifacts, missing completed artifacts and unknown/running outcomes fail closed; they must not trigger blind regeneration.
+- Changed payloads, corrupt journals, orphaned artifacts, missing completed artifacts and unknown/running outcomes fail closed; they must not trigger blind regeneration. `outcomeUnknown` is separate from queue retryability: BullMQ stops automatic resynthesis, while a still-queued Upload is preserved for same-Task reconciliation. Confirmed permanent errors fail only queued Uploads; processing/uploaded/ready records are never downgraded.
 - Exactly one Worker process may own a `LOCAL_TTS_DATA_DIR`; `journal/.runtime.lock` is held for the managed `llama-server` lifetime.
 - `journal/.synthesis.lock` serializes individual inference calls. Both use exclusive file creation, not OS advisory locks, and remain after an abrupt process death. Stale locks fail closed and require manual inspection before removal.
 - A runtime lock is released only after the managed child process exits; if termination cannot be confirmed, the lock is retained to avoid launching another server on the same port.
