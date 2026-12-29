@@ -27,6 +27,7 @@ describe('LocalTtsRuntimeService', () => {
         if (key === 'localTts.engineCommit') return ENGINE_COMMIT;
         if (key === 'localTts.engineVersion') return 'v1.2.0';
         if (key === 'localTts.requiredBackend') return 'Vulkan';
+        if (key === 'localTts.startupTimeoutMs') return 1;
         if (key === 'localTts.modelSha256') return MODEL_SHA256;
         if (key === 'localTts.mmprojSha256') return MMPROJ_SHA256;
         return fallback;
@@ -48,6 +49,15 @@ describe('LocalTtsRuntimeService', () => {
     await expect(service.ensureReady()).rejects.toBeInstanceOf(LocalTtsEngineError);
   });
 
+  async function writeManagedListenerLog(): Promise<void> {
+    const logDir = path.join(dataDir, 'logs');
+    await mkdir(logDir, { recursive: true });
+    await writeFile(
+      path.join(logDir, 'llama-server.log'),
+      'main: listening on http://127.0.0.1:38881\\n'
+    );
+  }
+
   it('verifies /props reports the model managed by this Worker before accepting readiness', async () => {
     const child = { exitCode: null, killed: false };
     const internals = service as unknown as {
@@ -56,6 +66,7 @@ describe('LocalTtsRuntimeService', () => {
       waitForReady(value: typeof child): Promise<void>;
     };
     internals.child = child;
+    await writeManagedListenerLog();
     const expectedModelPath = path.join(dataDir, 'missing', 'VoxCPM2-BF16.gguf');
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(new Response(JSON.stringify({ status: 'ok' }), {
@@ -75,6 +86,23 @@ describe('LocalTtsRuntimeService', () => {
     expect(String(fetchMock.mock.calls[1][0])).toBe('http://127.0.0.1:38881/props');
   });
 
+  it('does not trust an unrelated healthy listener before the managed child binds its port', async () => {
+    const child = { exitCode: null, killed: false };
+    const internals = service as unknown as {
+      child?: typeof child;
+      processError?: string;
+      waitForReady(value: typeof child): Promise<void>;
+    };
+    internals.child = child;
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(internals.waitForReady(child)).rejects.toThrow(
+      'Timed out waiting for the local TTS runtime'
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it('refuses a healthy process on the local port when it serves a different model', async () => {
     const child = { exitCode: null, killed: false };
     const internals = service as unknown as {
@@ -83,6 +111,7 @@ describe('LocalTtsRuntimeService', () => {
       waitForReady(value: typeof child): Promise<void>;
     };
     internals.child = child;
+    await writeManagedListenerLog();
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(new Response(JSON.stringify({ status: 'ok' }), {
         status: 200,
