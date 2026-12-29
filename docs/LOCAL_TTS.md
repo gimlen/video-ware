@@ -37,7 +37,7 @@ Upstream references:
 - https://github.com/ggml-org/llama.cpp/blob/v1.2.0/LICENSE
 - https://huggingface.co/ggml-org/VoxCPM2-GGUF/tree/7ea3060b0878d56dc14325b24daadd18de7a943c
 
-The versioned TTS documentation describes voice design through a natural-language description at the beginning of the text and voice cloning from a speaker WAV. The current Video Ware UI uses original built-in voice-direction presets. User-selectable speaker reference media is not implemented yet.
+The versioned TTS documentation describes voice design through a natural-language description at the beginning of the text and voice cloning from a speaker WAV. The Video Ware UI offers original built-in voice-direction presets and can also select an existing WAV/MP3 Audio Media record from the current workspace. The worker revalidates the Media/Upload relationship, workspace identity, duration, file size, extension and actual file header, computes SHA-256, then sends the reference as the multipart `speaker_ref` field. The local journal binds the Task ID to both the reference Media ID and reference SHA-256. Direct upload from the narration dialog is not implemented; add the audio to the workspace through the normal upload flow first.
 
 ## One-time provisioning
 
@@ -157,7 +157,7 @@ Owner-workstation acceptance still needs to verify:
 1. Run the provisioning script and check its exact exit code, engine manifest and model hashes.
 2. Confirm Worker startup readiness and graceful process shutdown.
 3. Run real VoxCPM2 voice design on the target Windows/Vulkan host; inspect the WAV and provenance.
-4. Repeat with user-authorized speaker reference audio after that feature is implemented.
+4. Repeat with a WAV and MP3 Audio Media reference from the same workspace; verify the worker rejects cross-workspace IDs, non-audio media, unsupported extensions, invalid bytes, over-30-second references and files over 32 MiB.
 5. Disable network access and repeat generation to prove offline operation.
 6. Verify Task → Upload → full_ingest → Media, then preview and render via the existing timeline/FFmpeg path.
 7. Verify same-Task replay without duplicate synthesis, as well as manual reconciliation after an unknown outcome.
