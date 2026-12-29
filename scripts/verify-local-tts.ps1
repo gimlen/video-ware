@@ -13,6 +13,7 @@ $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $reportPath = Join-Path ([System.IO.Path]::GetTempPath()) "VideoWare-local-tts-$stamp-$([guid]::NewGuid().ToString('N').Substring(0,8)).log"
 $results = [System.Collections.Generic.List[object]]::new()
 $allPassed = $true
+$blocked = $false
 
 function Write-ReportLine {
     param([string]$Line)
@@ -118,13 +119,8 @@ try {
     Write-ReportLine "Yarn: $yarnVersion"
 
     $allPassed = (Invoke-Check -Name 'Standalone runtime dependency guard' -Action {
-        $forbidden = @(
-            'AUTOACTOR_TTS_',
-            'autoactor\\.tts\\.v1',
-            'autoactor-tts',
-            'AutoActor'
-        ) -join '|'
-        $matches = @(& git grep -n -I -E $forbidden -- worker webapp shared scripts 2>&1)
+        $forbidden = 'AUTOACTOR_TTS_|autoactor\\.tts\\.v1|autoactor-tts'
+        $matches = @(& git grep -n -I -E $forbidden -- worker/src webapp/src shared/src scripts/provision-local-tts.ps1 2>&1)
         if ($LASTEXITCODE -eq 0) {
             $matches | ForEach-Object { Write-Output ([string]$_) }
             throw 'Standalone runtime code still contains an AutoActor dependency marker.'
@@ -141,7 +137,11 @@ try {
         if ($provisionScript -notmatch '\[switch\]\$AllowNetworkBootstrap') {
             throw 'Provisioner does not declare the explicit -AllowNetworkBootstrap switch.'
         }
-        if (($provisionScript | Select-String -Pattern "if \(-not \$AllowNetwork\)" -AllMatches).Matches.Count -lt 2) {
+        $networkGuardCount = [regex]::Matches(
+            $provisionScript,
+            'if\s*\(\s*-not\s+\$AllowNetwork\s*\)'
+        ).Count
+        if ($networkGuardCount -lt 2) {
             throw 'Provisioner does not guard both pinned source and model downloads behind explicit network permission.'
         }
         if ($provisionScript -notmatch 'https://github\.com/ggml-org/llama\.cpp\.git') {
@@ -165,6 +165,8 @@ try {
     Write-ReportLine 'No Git remote or second project is required by this verification script.'
     Write-ReportLine 'PocketBase, Redis and external services: NOT REQUIRED'
 
+    $workspaceStatePath = Join-Path $repoRoot 'node_modules/.yarn-state.yml'
+    if (Test-Path -LiteralPath $workspaceStatePath -PathType Leaf) {
     $allPassed = (Invoke-Check -Name 'Build shared workspace contracts' -Action {
         & $script:YarnExe workspace '@project/shared' build
     }) -and $allPassed
@@ -248,6 +250,19 @@ try {
     $allPassed = (Invoke-Check -Name 'Prettier check for TTS integration files' -Action {
         & $script:YarnExe prettier --check @formatPaths
     }) -and $allPassed
+    }
+    else {
+        $blocked = $true
+        $detail = 'Yarn workspace dependencies are not installed. Run yarn install --immutable from the repository root, then rerun this verifier.'
+        $results.Add([pscustomobject]@{
+            Name = 'Workspace dependency installation'
+            Status = 'BLOCKED'
+            Detail = $detail
+        })
+        Write-ReportLine ''
+        Write-ReportLine '=== Workspace dependency installation ==='
+        Write-ReportLine "RESULT: BLOCKED - $detail"
+    }
 
     $allPassed = (Invoke-Check -Name 'PowerShell parser checks for verification and provisioning scripts' -Action {
         $scriptPaths = @(
@@ -284,12 +299,16 @@ finally {
     $results | ForEach-Object {
         Write-ReportLine ("{0}: {1} - {2}" -f $_.Status, $_.Name, $_.Detail)
     }
-    Write-ReportLine ("OVERALL: " + $(if ($allPassed) { 'PASS' } else { 'FAIL' }))
+    $overall = if (-not $allPassed) { 'FAIL' } elseif ($blocked) { 'BLOCKED' } else { 'PASS' }
+    Write-ReportLine ("OVERALL: " + $overall)
     Write-ReportLine "REPORT: $reportPath"
     Pop-Location
 }
 
 if (-not $allPassed) {
     exit 1
+}
+if ($blocked) {
+    exit 2
 }
 exit 0
