@@ -257,9 +257,17 @@ export class LocalTtsEngineService {
     presetDescription: string,
     reference?: LocalTtsSpeakerReference
   ): Promise<Buffer> {
-    const directions = [presetDescription, payload.instruction?.trim()].filter(Boolean).join(' ');
+    // A reference recording supplies speaker identity. Do not also prepend
+    // a voice-design preset that could contradict the person in the reference;
+    // an explicit delivery instruction remains active in either mode.
+    const directions = [
+      ...(reference ? [] : [presetDescription]),
+      payload.instruction?.trim(),
+    ]
+      .filter(Boolean)
+      .join(' ');
     const body: Record<string, unknown> = {
-      input: '(' + directions + ')' + payload.text.trim(),
+      input: (directions ? '(' + directions + ')' : '') + payload.text.trim(),
       seed: payload.seed,
       response_format: 'wav',
       stream: false,
