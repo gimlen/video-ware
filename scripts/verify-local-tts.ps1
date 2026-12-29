@@ -119,7 +119,7 @@ try {
     Write-ReportLine "Yarn: $yarnVersion"
 
     $allPassed = (Invoke-Check -Name 'Standalone runtime dependency guard' -Action {
-        $forbidden = 'AUTOACTOR_TTS_|autoactor\\.tts\\.v1|autoactor-tts'
+        $forbidden = 'AUTOACTOR_TTS_|autoactor\.tts\.v1|autoactor-tts'
         $matches = @(& git grep -n -I -E $forbidden -- worker/src webapp/src shared/src scripts/provision-local-tts.ps1 2>&1)
         if ($LASTEXITCODE -eq 0) {
             $matches | ForEach-Object { Write-Output ([string]$_) }
