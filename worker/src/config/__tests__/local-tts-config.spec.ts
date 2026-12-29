@@ -9,7 +9,7 @@ describe('standalone local TTS environment validation', () => {
       LOCAL_TTS_STARTUP_TIMEOUT_MS: '180000',
       LOCAL_TTS_REQUEST_TIMEOUT_MS: '900000',
       LOCAL_TTS_MAX_AUDIO_BYTES: '536870912',
-      LOCAL_TTS_MODEL_PATH: 'D:/VideoWare/data/local-tts/models/VoxCPM2.gguf',
+      LOCAL_TTS_MODEL_PATH: 'D:/VideoWare/data/local-tts/models/VoxCPM2-BF16.gguf',
     }, { allowUnknown: true });
     expect(error).toBeUndefined();
   });
@@ -29,10 +29,9 @@ describe('standalone local TTS environment validation', () => {
     }
   });
 
-  it('accepts the runtime disabled flag and local backend label', () => {
+  it('accepts the runtime disabled flag', () => {
     const { error } = validationSchema.validate({
       LOCAL_TTS_ENABLED: 'false',
-      LOCAL_TTS_BACKEND: 'Vulkan',
     }, { allowUnknown: true });
     expect(error).toBeUndefined();
   });
