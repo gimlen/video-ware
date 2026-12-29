@@ -336,7 +336,10 @@ describe('LocalTtsEngineService', () => {
 
   it('journals an unknown outcome and refuses automatic regeneration on retry', async () => {
     mockFetch.mockRejectedValueOnce(new Error('connection reset'));
-    await expect(engine.synthesize('task-tts-3', payload)).rejects.toThrow('outcome is unknown');
+    await expect(engine.synthesize('task-tts-3', payload)).rejects.toMatchObject({
+      outcomeUnknown: true,
+      retryable: false,
+    });
     const journalPath = path.join(dataDir, 'journal', 'task-tts-3.json');
     const failedAttempt = JSON.parse(await readFile(journalPath, 'utf8'));
     expect(failedAttempt.state).toBe('unknown');
