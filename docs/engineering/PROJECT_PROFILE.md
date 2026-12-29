@@ -51,7 +51,7 @@ Video Ware is a browser-based media editor with a Media library, multi-track tim
 
 - Engine: `llama.cpp v1.2.0`, upstream commit `7b923e60af99239b876f33c192b736623ab573cf`.
 - Backend: Windows x64 Vulkan for the initial provisioner.
-- Model repository: `ggml-org/VoxCPM2-GGUF`, revision `7ea3060`, Apache-2.0 per repository metadata.
+- Model repository: `ggml-org/VoxCPM2-GGUF`, revision `7ea3060b0878d56dc14325b24daadd18de7a943c`, Apache-2.0 per repository metadata.
 - Main model: `VoxCPM2-BF16.gguf`, SHA-256 `64443012f0818a4397af4834d0203414103f97b2f8d3508f34a77f750d796eb8`.
 - Matching mmproj: `mmproj-VoxCPM2-BF16.gguf`, SHA-256 `2d0be367461d11e12a8544487491936a8f1d61d70d5313bb25dd50a4693be2ee`.
 - `scripts/provision-local-tts.ps1` fetches the pinned source/model assets, builds the server with Vulkan, writes a runtime manifest and verifies both model hashes. It stores assets under Video Ware's configured data root, not in Git.
