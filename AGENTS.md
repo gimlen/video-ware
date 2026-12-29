@@ -10,9 +10,13 @@
 
 ## Required reconnaissance
 
-Before a non-trivial change, inspect `README.md`, `docs/DEVELOPMENT.md`, this file, `docs/engineering/PROJECT_PROFILE.md`, the relevant spec/plan, and the actual code paths being modified. Trace task, storage, upload, ingest, media, timeline, and render ownership before changing a pipeline.
+Before a non-trivial change, inspect `README.md`, `docs/DEVELOPMENT.md`, this file, `docs/engineering/AI_DEVELOPMENT_RULES.md`, `docs/engineering/PLAYBOOK_ADOPTION.md`, `docs/engineering/PROJECT_PROFILE.md`, the relevant spec/plan, and the actual code paths being modified. Trace task, storage, upload, ingest, media, timeline, and render ownership before changing a pipeline.
 
 Label material findings as **VERIFIED**, **INFERRED**, **UNKNOWN**, or **DECISION REQUIRED**. Do not turn assumptions, comments, planned tests, empty CI output, or earlier conversation summaries into verified facts. For a new capability, unfamiliar subsystem, or protocol/security change, research the current project and relevant versioned external documentation before coding; record consequential design choices.
+
+Portable procedures live under `.agents/skills/`. Load a relevant `SKILL.md` explicitly when needed; do not assume the current client automatically discovers or executes repository skills. Use `docs/engineering/AGENT_EVALUATION.md` for the project's manual agent-behavior regression scenarios.
+
+A GitHub connection does not imply access to the owner's local shell, browser session, PocketBase, Redis, storage, GPU, or AutoActor runtime. Separate repository/CI evidence from owner-workstation execution and live acceptance.
 
 ## Architecture boundaries
 
@@ -21,6 +25,7 @@ Label material findings as **VERIFIED**, **INFERRED**, **UNKNOWN**, or **DECISIO
 - AutoActor is a separate proprietary local runtime. Integrate it only through the versioned `autoactor.tts.v1` HTTP contract. Do not copy AutoActor source into this AGPL-3.0-only repository or combine the projects' source trees.
 - The AutoActor token is server-side configuration only. The worker calls AutoActor; the browser reaches only the authenticated Next.js voice-catalog proxy.
 - Use the stable Video Ware Task ID as the AutoActor request ID on every retry. Never regenerate under a new ID when the outcome of an earlier request is unknown.
+- TTS HTTP API instances that share the same AutoActor output/journal directory are serialized by an OS-managed lock. This does not yet coordinate legacy UI/project generation entry points in separate processes; follow the current operational document and do not assume a broader lock guarantee.
 - Generated narration is ordinary audio Media. The current feature does not insert clips onto the timeline automatically, provide word-level alignment, or generate captions.
 
 ## Change and review discipline
@@ -42,10 +47,9 @@ yarn workspace @project/worker test
 yarn workspace @project/worker build
 yarn typecheck
 yarn test
-yarn precommit
 ```
 
-The root `yarn precommit` is a broad, mutating workflow; inspect its script before running it. Run the smallest relevant checks first. AutoActor live synthesis, browser interaction, PocketBase ingest, timeline preview, and FFmpeg export require the configured owner workstation/runtime and must be reported separately from repository tests.
+The root `yarn precommit` is a broad, potentially mutating workflow; inspect its script before running it. Run the smallest relevant checks first. AutoActor live synthesis, browser interaction, PocketBase ingest, timeline preview, and FFmpeg export require the configured owner workstation/runtime and must be reported separately from repository tests.
 
 ## Task lifecycle and reporting
 
@@ -54,6 +58,6 @@ The root `yarn precommit` is a broad, mutating workflow; inspect its script befo
 3. Plan: define observable acceptance criteria and failure cases.
 4. Implement: make narrow changes and add focused tests with the behavior.
 5. Verify: execute checks where access permits; inspect the final diff and exact SHA.
-6. Report: list changed files, exact checks and observed outcomes, remaining gaps, and work not performed.
+6. Report: list changed paths, exact checks and observed outcomes, remaining gaps, and work not performed.
 
-Use **Observed / Inferred / Unknown / Decision required** when evidence is incomplete. Do not claim independent review when the same agent performed both implementation and review. Require explicit owner approval for destructive actions, production/deployment changes, permissions, paid services, merging, or branch changes.
+Every non-trivial development report must include the session number and MVP progress counter (accepted/verified versus remaining/in-progress), plus exact HEAD/PR and owner actions required. Use **Observed / Inferred / Unknown / Decision required** when evidence is incomplete. Do not claim independent review when the same agent performed both implementation and review. Require explicit owner approval for destructive actions, production/deployment changes, permissions, paid services, merging, or branch changes.
