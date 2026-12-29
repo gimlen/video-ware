@@ -74,15 +74,19 @@ export const validationSchema = Joi.object({
   ENABLE_SPEAKER_TRANSCRIPTION: Joi.string().optional(),
   ELEVENLABS_API_KEY: Joi.string().optional(),
 
-  // Optional local AutoActor/VoxCPM2 text-to-speech integration
-  AUTOACTOR_TTS_ENABLED: Joi.string().valid('true', 'false').optional(),
-  AUTOACTOR_TTS_BASE_URL: Joi.string()
-    .uri({ scheme: ['http', 'https'] })
-    .optional(),
-  AUTOACTOR_TTS_API_TOKEN: Joi.string().allow('').min(16).optional(),
-  AUTOACTOR_TTS_TIMEOUT_MS: Joi.string()
-    .pattern(/^[1-9]\d*$/)
-    .optional(),
+  // Video Ware-managed local TTS runtime
+  LOCAL_TTS_ENABLED: Joi.string().valid('true', 'false').optional(),
+  LOCAL_TTS_DATA_DIR: Joi.string().allow('').optional(),
+  LOCAL_TTS_EXECUTABLE_PATH: Joi.string().allow('').optional(),
+  LOCAL_TTS_MODEL_PATH: Joi.string().allow('').optional(),
+  LOCAL_TTS_MMPROJ_PATH: Joi.string().allow('').optional(),
+  LOCAL_TTS_PORT: Joi.number().integer().min(1024).max(65535).optional(),
+  LOCAL_TTS_GPU_LAYERS: Joi.number().integer().min(0).optional(),
+  LOCAL_TTS_STARTUP_TIMEOUT_MS: Joi.number().integer().positive().optional(),
+  LOCAL_TTS_REQUEST_TIMEOUT_MS: Joi.number().integer().positive().optional(),
+  LOCAL_TTS_MAX_AUDIO_BYTES: Joi.number().integer().positive().optional(),
+  LOCAL_TTS_MODEL_REVISION: Joi.string().allow('').optional(),
+  LOCAL_TTS_BACKEND: Joi.string().allow('').optional(),
 
   // Google Cloud configuration
   GOOGLE_PROJECT_ID: Joi.string().optional(),
