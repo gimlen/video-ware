@@ -181,7 +181,8 @@ describe('GenerateVoiceoverDialog', () => {
       <GenerateVoiceoverDialog workspaceId="workspace-1" userId="user-1" />
     );
     const dialog = await openDialog();
-    expect(within(dialog).getByRole('option', { name: /Clear narrator/ })).toBeInTheDocument();
+    fireEvent.pointerDown(within(dialog).getByRole('combobox'), { button: 0 });
+    expect(await screen.findByRole('option', { name: /Clear narrator/ })).toBeInTheDocument();
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(fetch).toHaveBeenCalledWith(
       '/api-next/local-tts/voices',
