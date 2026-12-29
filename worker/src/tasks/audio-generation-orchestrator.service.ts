@@ -1,13 +1,20 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { createHash } from 'node:crypto';
+import { readFile, stat } from 'node:fs/promises';
+import * as path from 'node:path';
 import {
   GenerateSpeechPayloadSchema,
+  MediaType,
   StorageBackendType,
   UploadStatus,
   type GenerateSpeechPayload,
   type Upload,
 } from '@project/shared';
-import { LocalTtsEngineService } from '../local-tts/local-tts.engine';
+import {
+  LocalTtsEngineService,
+  type LocalTtsSpeakerReference,
+} from '../local-tts/local-tts.engine';
 import { LocalTtsEngineError } from '../local-tts/local-tts.errors';
 import { PocketBaseService } from '../shared/services/pocketbase.service';
 import { StorageService } from '../shared/services/storage.service';
@@ -37,6 +44,13 @@ export class AudioGenerationOrchestratorService {
     if (!workspaceId || !userId) {
       throw new LocalTtsEngineError('generate_speech task is missing workspace or user context');
     }
+
+    // Resolve and validate a speaker reference before creating the output
+    // Upload. The client supplies only a Media ID; no client-supplied path,
+    // URL, MIME type or bytes are trusted by the worker.
+    const speakerReference = payload.referenceMediaId
+      ? await this.resolveSpeakerReference(workspaceId, payload.referenceMediaId)
+      : undefined;
 
     const fileName = `narration-${taskId}.wav`;
     const uploadFilter = this.pocketbaseService.getClient().filter(
@@ -82,7 +96,11 @@ export class AudioGenerationOrchestratorService {
     // regenerated automatically under the same or a new ID.
     let synthesis: Awaited<ReturnType<LocalTtsEngineService['synthesize']>>;
     try {
-      synthesis = await this.localTtsEngine.synthesize(taskId, payload);
+      synthesis = await this.localTtsEngine.synthesize(
+        taskId,
+        payload,
+        speakerReference
+      );
       if (synthesis.audio.length <= 0) {
         throw new LocalTtsEngineError('The local TTS engine returned an empty WAV artifact.');
       }
@@ -156,6 +174,12 @@ export class AudioGenerationOrchestratorService {
       channels: synthesis.channels,
       bitDepth: synthesis.bitDepth,
       voiceProfileId: synthesis.voiceProfileId,
+      ...(synthesis.referenceMediaId
+        ? { referenceMediaId: synthesis.referenceMediaId }
+        : {}),
+      ...(synthesis.referenceSha256
+        ? { referenceSha256: synthesis.referenceSha256 }
+        : {}),
       seed: payload.seed,
       adapter: synthesis.adapter,
       adapterVersion: synthesis.adapterVersion,
@@ -172,5 +196,128 @@ export class AudioGenerationOrchestratorService {
       `Generated narration Upload ${finalizedUpload.id} from task ${taskId} (${synthesis.durationSeconds.toFixed(2)}s, ${synthesis.audio.length} bytes)`
     );
     return result;
+  }
+
+  private async resolveSpeakerReference(
+    workspaceId: string,
+    mediaId: string
+  ): Promise<LocalTtsSpeakerReference> {
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(mediaId)) {
+      throw new LocalTtsEngineError('Speaker reference Media ID is invalid.');
+    }
+
+    const media = await this.pocketbaseService.mediaMutator.getById(mediaId, [
+      'UploadRef',
+    ]);
+    if (
+      !media ||
+      media.WorkspaceRef !== workspaceId ||
+      media.mediaType !== MediaType.AUDIO
+    ) {
+      throw new LocalTtsEngineError(
+        'Speaker reference must be an audio Media record in the same workspace.'
+      );
+    }
+
+    const upload = media.expand?.UploadRef;
+    if (
+      !upload ||
+      upload.WorkspaceRef !== workspaceId ||
+      !upload.externalPath ||
+      ![
+        UploadStatus.UPLOADED,
+        UploadStatus.PROCESSING,
+        UploadStatus.READY,
+      ].includes(upload.status)
+    ) {
+      throw new LocalTtsEngineError(
+        'Speaker reference audio is not backed by a completed workspace Upload.'
+      );
+    }
+
+    if (
+      !Number.isFinite(media.duration) ||
+      media.duration <= 0 ||
+      media.duration > 30
+    ) {
+      throw new LocalTtsEngineError(
+        'Speaker reference audio must be longer than zero and no longer than 30 seconds.'
+      );
+    }
+
+    const extension = path.extname(upload.externalPath).toLowerCase();
+    const format = extension === '.wav'
+      ? { mimeType: 'audio/wav' as const, fileName: 'speaker-reference.wav' }
+      : extension === '.mp3'
+        ? { mimeType: 'audio/mpeg' as const, fileName: 'speaker-reference.mp3' }
+        : undefined;
+    if (!format) {
+      throw new LocalTtsEngineError(
+        'Speaker reference must be an uploaded WAV or MP3 file.'
+      );
+    }
+
+    const expectedPrefix = `uploads/${workspaceId}/${upload.id}/`;
+    const storageSegments = upload.externalPath.split('/');
+    if (
+      !upload.externalPath.startsWith(expectedPrefix) ||
+      storageSegments.some((segment) => segment === '..' || segment === '')
+    ) {
+      throw new LocalTtsEngineError(
+        'Speaker reference Upload path does not match its workspace and Upload identity.'
+      );
+    }
+
+    const storageBackend =
+      upload.storageBackend ??
+      upload.storageConfig?.type ??
+      this.configService.get<StorageBackendType>(
+        'storage.type',
+        StorageBackendType.LOCAL
+      );
+    const localPath = await this.storageService.resolveFilePath({
+      storagePath: upload.externalPath,
+      storageBackend,
+      recordId: upload.id,
+    });
+
+    try {
+      const fileStat = await stat(localPath);
+      const maximumBytes = 32 * 1024 * 1024;
+      if (!fileStat.isFile() || fileStat.size <= 0 || fileStat.size > maximumBytes) {
+        throw new LocalTtsEngineError(
+          'Speaker reference file must be a non-empty WAV/MP3 no larger than 32 MiB.'
+        );
+      }
+
+      const audio = await readFile(localPath);
+      const validWav =
+        format.mimeType === 'audio/wav' &&
+        audio.length >= 12 &&
+        audio.toString('ascii', 0, 4) === 'RIFF' &&
+        audio.toString('ascii', 8, 12) === 'WAVE';
+      const validMp3 =
+        format.mimeType === 'audio/mpeg' &&
+        audio.length >= 4 &&
+        ((audio.toString('ascii', 0, 3) === 'ID3') ||
+          (audio[0] === 0xff && (audio[1] & 0xe0) === 0xe0));
+      if (!validWav && !validMp3) {
+        throw new LocalTtsEngineError(
+          'Speaker reference bytes do not match the stored WAV/MP3 file extension.'
+        );
+      }
+
+      return {
+        mediaId: media.id,
+        fileName: format.fileName,
+        mimeType: format.mimeType,
+        audio,
+        sha256: createHash('sha256').update(audio).digest('hex').toUpperCase(),
+        durationSeconds: media.duration,
+      };
+    } finally {
+      // No-op for local storage; removes the worker temp copy after S3 reads.
+      await this.storageService.cleanup(localPath);
+    }
   }
 }
