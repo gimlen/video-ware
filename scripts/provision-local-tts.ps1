@@ -1,5 +1,6 @@
 [CmdletBinding()]
 param(
+    [switch]$AllowNetworkBootstrap,
     [string]$DataDir = $(if ($env:LOCAL_TTS_DATA_DIR) { $env:LOCAL_TTS_DATA_DIR } elseif ($env:WORKER_DATA_DIR) { Join-Path $env:WORKER_DATA_DIR 'local-tts' } else { Join-Path $PSScriptRoot '..\data\local-tts' }),
     [ValidateRange(1, 64)][int]$BuildJobs = [Math]::Max(1, [Environment]::ProcessorCount - 1)
 )
@@ -87,7 +88,11 @@ function Assert-VisualStudio2022 {
 }
 
 function Ensure-PinnedSource {
-    param([Parameter(Mandatory)][string]$SourceRoot, [Parameter(Mandatory)][string]$GitExe)
+    param(
+        [Parameter(Mandatory)][string]$SourceRoot,
+        [Parameter(Mandatory)][string]$GitExe,
+        [Parameter(Mandatory)][bool]$AllowNetwork
+    )
     $sourcePath = Join-Path $SourceRoot 'llama.cpp'
     if (Test-Path -LiteralPath $sourcePath) {
         $commit = (& $GitExe -C $sourcePath rev-parse HEAD 2>&1 | Select-Object -First 1)
@@ -105,6 +110,9 @@ function Ensure-PinnedSource {
     if (Test-Path -LiteralPath $stagingPath) {
         throw "A previous source clone staging directory exists at '$stagingPath'. Inspect it before retrying; it was not deleted or overwritten."
     }
+    if (-not $AllowNetwork) {
+        throw 'Pinned llama.cpp source is not present. Refusing network access by default. Run this provisioning script again with -AllowNetworkBootstrap for the one-time source bootstrap.'
+    }
     New-Item -ItemType Directory -Path $SourceRoot -Force | Out-Null
     Invoke-Native -Executable $GitExe -Arguments @('clone', '--depth', '1', '--branch', $script:EngineVersion, 'https://github.com/ggml-org/llama.cpp.git', $stagingPath) -Label 'Clone pinned llama.cpp source'
     $commit = (& $GitExe -C $stagingPath rev-parse HEAD 2>&1 | Select-Object -First 1)
@@ -119,7 +127,8 @@ function Ensure-ModelFile {
     param(
         [Parameter(Mandatory)][string]$ModelsDir,
         [Parameter(Mandatory)][string]$FileName,
-        [Parameter(Mandatory)][string]$ExpectedSha256
+        [Parameter(Mandatory)][string]$ExpectedSha256,
+        [Parameter(Mandatory)][bool]$AllowNetwork
     )
     $destination = Join-Path $ModelsDir $FileName
     if (Test-Path -LiteralPath $destination) {
@@ -129,6 +138,9 @@ function Ensure-ModelFile {
         }
         Write-Host "Verified existing model: $FileName"
         return $destination
+    }
+    if (-not $AllowNetwork) {
+        throw "Pinned model asset '$FileName' is missing. Refusing network access by default. Run this provisioning script again with -AllowNetworkBootstrap for the one-time model bootstrap."
     }
     $partial = "$destination.download-partial"
     if (Test-Path -LiteralPath $partial) {
@@ -296,14 +308,14 @@ try {
         Write-Host "Visual Studio toolchain: $vs"
         Write-Host "Vulkan SDK: $sdk"
         $sourceRoot = Join-Path $DataDir 'source'
-        $sourcePath = Ensure-PinnedSource -SourceRoot $sourceRoot -GitExe $gitExe
+        $sourcePath = Ensure-PinnedSource -SourceRoot $sourceRoot -GitExe $gitExe -AllowNetwork:$AllowNetworkBootstrap
     }
     $null = Ensure-Runtime -DataRoot $DataDir -SourcePath $sourcePath -CMakeExe $cmakeExe -VulkanSdk $sdk
 
     $modelsDir = Join-Path $DataDir 'models'
     New-Item -ItemType Directory -Path $modelsDir -Force | Out-Null
-    $modelPath = Ensure-ModelFile -ModelsDir $modelsDir -FileName $script:ModelName -ExpectedSha256 $script:ModelSha256
-    $mmprojPath = Ensure-ModelFile -ModelsDir $modelsDir -FileName $script:MmprojName -ExpectedSha256 $script:MmprojSha256
+    $modelPath = Ensure-ModelFile -ModelsDir $modelsDir -FileName $script:ModelName -ExpectedSha256 $script:ModelSha256 -AllowNetwork:$AllowNetworkBootstrap
+    $mmprojPath = Ensure-ModelFile -ModelsDir $modelsDir -FileName $script:MmprojName -ExpectedSha256 $script:MmprojSha256 -AllowNetwork:$AllowNetworkBootstrap
 
     $noticesPath = Join-Path $modelsDir 'MODEL-NOTICES.txt'
     $notices = @(
@@ -333,7 +345,11 @@ try {
     Write-Host "mmproj: $mmprojPath ($script:MmprojSha256)"
     Write-Host 'Backend: Vulkan (runtime manifest verified by Worker)'
     Write-Host 'Generation will remain local/offline after provisioning.'
-    Write-Host 'Repeat provisioning is local-only while the pinned runtime and model assets remain present; external repositories are contacted only when a required asset is missing.'
+    if ($AllowNetworkBootstrap) {
+        Write-Host 'Network bootstrap was explicitly enabled for missing pinned source/model assets.'
+    } else {
+        Write-Host 'Network bootstrap was disabled; provisioning used only already-present local assets.'
+    }
 }
 catch {
     Write-Error $_
