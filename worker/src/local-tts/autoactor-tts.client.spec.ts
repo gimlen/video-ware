@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createHash } from 'node:crypto';
-import {\n  AutoActorTtsClient,\n  AutoActorTtsClientError,\n  inspectPcm16Mono48kWav,\n} from './autoactor-tts.client';
+import { AutoActorTtsClient, inspectPcm16Mono48kWav } from './autoactor-tts.client';
 
 function pcm16Mono48kWav(): Buffer {
   const format = Buffer.alloc(16);
