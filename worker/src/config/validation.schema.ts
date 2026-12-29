@@ -81,7 +81,7 @@ export const validationSchema = Joi.object({
     .optional(),
   AUTOACTOR_TTS_API_TOKEN: Joi.string().min(16).optional(),
   AUTOACTOR_TTS_TIMEOUT_MS: Joi.string()
-    .pattern(/^[1-9]\\d*$/)
+    .pattern(/^[1-9]\d*$/)
     .optional(),
 
   // Google Cloud configuration
