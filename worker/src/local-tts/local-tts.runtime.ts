@@ -82,7 +82,18 @@ export class LocalTtsRuntimeService implements OnApplicationShutdown {
     // process, not merely to any pre-existing listener on the configured port.
     // Truncate under the exclusive runtime lock so an old log cannot satisfy
     // the listener marker after a restart.
-    await fs.writeFile(logPath, '', { flag: 'w' });
+    try {
+      await fs.writeFile(logPath, '', { flag: 'w' });
+    } catch (error) {
+      await this.releaseRuntimeOwnershipLock();
+      throw new LocalTtsEngineError(
+        'Could not prepare the managed llama-server log file: ' +
+          (error instanceof Error ? error.message : String(error)),
+        undefined,
+        false,
+        { cause: error }
+      );
+    }
     const gpuLayers = this.configService.get<number>('localTts.gpuLayers', 99);
     const port = this.configService.get<number>('localTts.port', 38881);
     const args = [
