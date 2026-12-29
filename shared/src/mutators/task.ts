@@ -76,8 +76,13 @@ export class TaskMutator extends BaseMutator<Task, TaskInput> {
     uploadId: string
   ): Promise<{ task: Task; created: boolean }> {
     const filter = this.pb.filter(
-      'sourceId = {:sourceId} && type = {:type}',
-      { sourceId: uploadId, type: TaskType.FULL_INGEST }
+      'sourceId = {:sourceId} && type = {:type} && WorkspaceRef = {:workspaceId} && UserRef = {:userId}',
+      {
+        sourceId: uploadId,
+        type: TaskType.FULL_INGEST,
+        workspaceId,
+        userId,
+      }
     );
     const existing = await this.getFullList(filter, '-created', undefined, 100);
     const reusable = existing.find(
