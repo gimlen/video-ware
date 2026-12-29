@@ -23,6 +23,7 @@ interface JournalRecord {
   updatedAt: string;
   engineCommit: string;
   modelRevision: string;
+  backend?: string;
   error?: string;
   audioSha256?: string;
   metadata?: WavMetadata & { elapsedSeconds: number; rtf: number };
@@ -98,6 +99,9 @@ export class LocalTtsEngineService {
         }
       }
       if (existing) {
+        if (existing.engineCommit !== this.engineCommit || existing.modelRevision !== modelRevision) {
+          throw new LocalTtsEngineError('The completed Task journal belongs to a different engine/model revision. Reconcile or migrate it before replay.');
+        }
         if (existing.fingerprint !== fingerprint) {
           throw new LocalTtsEngineError('This speech Task ID is already bound to different synthesis inputs. Create a new Task to change the request.');
         }
@@ -118,6 +122,7 @@ export class LocalTtsEngineService {
         updatedAt: new Date().toISOString(),
         engineCommit: this.engineCommit,
         modelRevision,
+        backend,
       };
       await this.writeJournal(journalPath, record);
 
@@ -133,7 +138,7 @@ export class LocalTtsEngineService {
         record.metadata = resultMetadata;
         record.updatedAt = new Date().toISOString();
         await this.writeJournal(journalPath, record);
-        return this.toResult(audio, audioSha256, taskId, payload.voiceProfileId, resultMetadata, modelRevision);
+        return this.toResult(audio, audioSha256, taskId, payload.voiceProfileId, resultMetadata, modelRevision, this.runtime.backend);
       } catch (error) {
         record.state = error instanceof LocalTtsEngineError && error.statusCode !== undefined && error.statusCode >= 400 && error.statusCode < 500 ? 'failed' : 'unknown';
         record.error = (error instanceof Error ? error.message : String(error)).slice(0, 2000);
@@ -290,10 +295,18 @@ export class LocalTtsEngineService {
     if (actualSha !== record.audioSha256 || !sameWavMetadata(wav, record.metadata)) {
       throw new LocalTtsEngineError('The completed TTS artifact no longer matches its journal. Automatic regeneration is blocked.');
     }
-    return this.toResult(audio, actualSha, record.taskId, voiceProfileId, record.metadata, modelRevision);
+    return this.toResult(
+      audio,
+      actualSha,
+      record.taskId,
+      voiceProfileId,
+      record.metadata,
+      modelRevision,
+      record.backend || this.configService.get<string>('localTts.requiredBackend', 'Vulkan')
+    );
   }
 
-  private toResult(audio: Buffer, audioSha256: string, taskId: string, voiceProfileId: string, metadata: WavMetadata & { elapsedSeconds: number; rtf: number }, modelRevision: string): LocalTtsSynthesisResult {
+  private toResult(audio: Buffer, audioSha256: string, taskId: string, voiceProfileId: string, metadata: WavMetadata & { elapsedSeconds: number; rtf: number }, modelRevision: string, backend: string): LocalTtsSynthesisResult {
     return {
       audio, audioSha256, taskId, voiceProfileId,
       durationSeconds: metadata.durationSeconds,
