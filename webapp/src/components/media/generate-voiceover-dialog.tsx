@@ -1,10 +1,13 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
 import { Loader2, Mic2, WandSparkles } from 'lucide-react';
 import { toast } from 'sonner';
 import type { GenerateSpeechPayload } from '@project/shared';
 import { TaskMutator } from '@project/shared/mutator';
+import { useTaskDetails } from '@/hooks/use-task-details';
+import { Progress } from '@/components/ui/progress';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -55,7 +58,13 @@ export function GenerateVoiceoverDialog({
   const [seed, setSeed] = useState('42');
   const [instruction, setInstruction] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
   const taskMutator = useMemo(() => new TaskMutator(pb), []);
+  const {
+    task: activeTask,
+    isLoading: activeTaskLoading,
+    error: activeTaskError,
+  } = useTaskDetails(activeTaskId ?? '');
 
   useEffect(() => {
     if (!open) return;
@@ -153,9 +162,8 @@ export function GenerateVoiceoverDialog({
         userId,
         payload
       );
-      toast.success(
-        `Narration task queued. Task ID: ${task.id}. The WAV will appear in Media after processing.`
-      );
+      setActiveTaskId(task.id);
+      toast.success('Narration task queued.');
       setOpen(false);
       setText('');
       setInstruction('');
@@ -170,7 +178,7 @@ export function GenerateVoiceoverDialog({
   };
 
   return (
-    <>
+    <div className="flex flex-col items-start gap-2">
       <Button
         type="button"
         variant="outline"
@@ -302,6 +310,59 @@ export function GenerateVoiceoverDialog({
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </>
+
+      {activeTaskId ? (
+        <div
+          className="w-full max-w-sm rounded-md border bg-muted/30 p-3 text-sm space-y-2"
+          role="status"
+          aria-live="polite"
+        >
+          <div className="flex items-center justify-between gap-3">
+            <p className="font-medium">Voice-over task</p>
+            <Link
+              href={`/ws/${workspaceId}/tasks/${activeTaskId}`}
+              className="text-primary underline underline-offset-2"
+            >
+              View task
+            </Link>
+          </div>
+          {activeTaskLoading ? (
+            <p className="text-muted-foreground">Loading task status…</p>
+          ) : activeTaskError ? (
+            <p className="text-destructive">{activeTaskError}</p>
+          ) : !activeTask ? (
+            <p className="text-muted-foreground">
+              Task status is unavailable. Open Task details to refresh it.
+            </p>
+          ) : (
+            <>
+              <p className="text-muted-foreground">
+                Status: <span className="font-medium text-foreground">{activeTask.status}</span>
+              </p>
+              {activeTask.status === 'running' ? (
+                <div className="space-y-1">
+                  <Progress value={activeTask.progress ?? 0} className="h-1.5" />
+                  <p className="text-xs text-muted-foreground">
+                    {activeTask.progress ?? 0}% complete
+                  </p>
+                </div>
+              ) : null}
+              {activeTask.status === 'success' ? (
+                <p className="text-muted-foreground">
+                  Synthesis finished. The audio link will appear in Task details
+                  after the normal Media ingest completes.
+                </p>
+              ) : null}
+              {(activeTask.status === 'failed' || activeTask.status === 'canceled') &&
+              activeTask.errorLog ? (
+                <p className="text-destructive whitespace-pre-wrap break-words">
+                  {activeTask.errorLog}
+                </p>
+              ) : null}
+            </>
+          )}
+        </div>
+      ) : null}
+    </div>
   );
 }
