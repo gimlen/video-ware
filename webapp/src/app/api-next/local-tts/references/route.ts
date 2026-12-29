@@ -58,7 +58,7 @@ export async function GET(req: Request) {
         : '';
       if (
         !upload?.externalPath ||
-        !['.wav', '.mp3'].includes(extension) ||
+        !['.wav', '.mp3', '.flac'].includes(extension) ||
         !Number.isFinite(media.duration) ||
         media.duration <= 0 ||
         media.duration > 30
