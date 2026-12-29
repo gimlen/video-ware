@@ -48,6 +48,26 @@ function Get-Sha256 {
     return (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()
 }
 
+function Get-RuntimeFileHashes {
+    param([Parameter(Mandatory)][string]$RuntimePath)
+    $hashes = [ordered]@{}
+    $files = Get-ChildItem -LiteralPath $RuntimePath -File -Recurse |
+        Where-Object { $_.Name -ne 'runtime.manifest.json' } |
+        Sort-Object -Property FullName
+    foreach ($file in $files) {
+        $relative = $file.FullName.Substring($RuntimePath.Length + 1).Replace('\', '/')
+        if (
+            [string]::IsNullOrWhiteSpace($relative) -or
+            $relative.StartsWith('/') -or
+            @($relative.Split('/') | Where-Object { $_ -eq '' -or $_ -eq '.' -or $_ -eq '..' }).Count -gt 0
+        ) {
+            throw "Runtime file path '$relative' is invalid."
+        }
+        $hashes[$relative] = Get-Sha256 -Path $file.FullName
+    }
+    return $hashes
+}
+
 function Assert-RequiredCommand {
     param([Parameter(Mandatory)][string]$Name)
     $command = Get-Command $Name -ErrorAction SilentlyContinue
@@ -193,14 +213,37 @@ function Ensure-Runtime {
             throw "Runtime directory '$runtimePath' exists without a manifest. It was left untouched; inspect it before retrying."
         }
         $existing = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
-        if ($existing.engine -ne 'llama.cpp' -or $existing.version -ne $script:EngineVersion -or $existing.commit -ne $script:EngineCommit -or $existing.backend -ne 'Vulkan') {
-            throw "Existing runtime '$runtimePath' is not the pinned Vulkan build. It was not overwritten."
+        if (
+            $existing.schemaVersion -ne 2 -or
+            $existing.engine -ne 'llama.cpp' -or
+            $existing.version -ne $script:EngineVersion -or
+            $existing.commit -ne $script:EngineCommit -or
+            $existing.backend -ne 'Vulkan' -or
+            -not $existing.runtimeFiles
+        ) {
+            throw "Existing runtime '$runtimePath' is not the pinned Vulkan build manifest schema. It was not overwritten."
         }
         $existingExe = Join-Path $runtimePath $existing.executable
-        if (-not (Test-Path -LiteralPath $existingExe -PathType Leaf) -or (Get-Sha256 -Path $existingExe) -ne $existing.executableSha256) {
+        if (
+            -not (Test-Path -LiteralPath $existingExe -PathType Leaf) -or
+            (Get-Sha256 -Path $existingExe) -ne ([string]$existing.executableSha256).ToLowerInvariant()
+        ) {
             throw "Existing runtime executable failed manifest verification at '$existingExe'. It was not replaced."
         }
-        Write-Host 'Verified existing pinned llama-server Vulkan runtime.'
+        $expectedHashes = [ordered]@{}
+        foreach ($property in $existing.runtimeFiles.PSObject.Properties) {
+            $expectedHashes[$property.Name] = ([string]$property.Value).ToLowerInvariant()
+        }
+        $actualHashes = Get-RuntimeFileHashes -RuntimePath $runtimePath
+        if (($expectedHashes.Keys -join ([Environment]::NewLine)) -ne ($actualHashes.Keys -join ([Environment]::NewLine))) {
+            throw "Existing runtime file set differs from runtime.manifest.json. It was not replaced."
+        }
+        foreach ($key in $expectedHashes.Keys) {
+            if ($actualHashes[$key] -ne $expectedHashes[$key]) {
+                throw "Existing runtime file '$key' failed manifest SHA-256 verification. It was not replaced."
+            }
+        }
+        Write-Host 'Verified existing pinned llama-server Vulkan runtime and all runtime file hashes.'
         return $runtimePath
     }
 
@@ -256,20 +299,22 @@ function Ensure-Runtime {
     if (-not (Test-Path -LiteralPath $stagedExe -PathType Leaf)) {
         throw "The built executable was not copied to the runtime staging directory '$stage'."
     }
+    Copy-Item -LiteralPath (Join-Path $SourcePath 'LICENSE') -Destination (Join-Path $stage 'LLAMA-CPP-LICENSE.txt')
+    $runtimeFileHashes = Get-RuntimeFileHashes -RuntimePath $stage
     $manifest = [ordered]@{
-        schemaVersion = 1
+        schemaVersion = 2
         engine = 'llama.cpp'
         version = $script:EngineVersion
         commit = $script:EngineCommit
         backend = 'Vulkan'
         executable = 'llama-server.exe'
-        executableSha256 = Get-Sha256 -Path $stagedExe
+        executableSha256 = $runtimeFileHashes['llama-server.exe']
+        runtimeFiles = $runtimeFileHashes
         builtAtUtc = [DateTime]::UtcNow.ToString('o')
         vulkanSdk = $VulkanSdk
     }
     $manifestJson = $manifest | ConvertTo-Json -Depth 4
     [IO.File]::WriteAllText((Join-Path $stage 'runtime.manifest.json'), $manifestJson, [System.Text.UTF8Encoding]::new($false))
-    Copy-Item -LiteralPath (Join-Path $SourcePath 'LICENSE') -Destination (Join-Path $stage 'LLAMA-CPP-LICENSE.txt')
     Move-Item -LiteralPath $stage -Destination $runtimePath
     return $runtimePath
 }
