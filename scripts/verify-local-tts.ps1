@@ -100,7 +100,8 @@ try {
     if (-not $node) {
         throw 'node.exe was not found on PATH.'
     }
-    $nodeVersion = (& $node.Source --version).Trim()
+    $script:NodeExe = $node.Source
+    $nodeVersion = (& $script:NodeExe --version).Trim()
     if ($LASTEXITCODE -ne 0) {
         throw 'The selected Node.js runtime cannot be started.'
     }
@@ -113,7 +114,8 @@ try {
     if (-not $yarn) {
         throw 'yarn was not found on PATH. Enable Corepack or activate Yarn 4.12.0 first.'
     }
-    $yarnVersion = (& $yarn.Source --version).Trim()
+    $script:YarnExe = $yarn.Source
+    $yarnVersion = (& $script:YarnExe --version).Trim()
     if ($LASTEXITCODE -ne 0 -or $yarnVersion -ne '4.12.0') {
         throw "Yarn 4.12.0 is required; found '$yarnVersion'."
     }
@@ -124,7 +126,7 @@ try {
     Write-ReportLine 'PocketBase, Redis and external services: NOT REQUIRED'
 
     $allPassed = (Invoke-Check -Name 'Build shared workspace contracts' -Action {
-        & $yarn.Source workspace '@project/shared' build
+        & $script:YarnExe workspace '@project/shared' build
     }) -and $allPassed
 
     $webappTests = @(
@@ -143,27 +145,27 @@ try {
 
     if ($FullSuite) {
         $allPassed = (Invoke-Check -Name 'Full webapp Vitest suite' -Action {
-            & $yarn.Source workspace '@project/webapp' test
+            & $script:YarnExe workspace '@project/webapp' test
         }) -and $allPassed
         $allPassed = (Invoke-Check -Name 'Full worker Vitest suite' -Action {
-            & $yarn.Source workspace '@project/worker' test
+            & $script:YarnExe workspace '@project/worker' test
         }) -and $allPassed
     }
     else {
         $allPassed = (Invoke-Check -Name 'Focused webapp voiceover component and helper tests' -Action {
-            & $yarn.Source workspace '@project/webapp' test @webappTests
+            & $script:YarnExe workspace '@project/webapp' test @webappTests
         }) -and $allPassed
         $allPassed = (Invoke-Check -Name 'Focused worker AutoActor client, processor, queue and Upload tests' -Action {
-            & $yarn.Source workspace '@project/worker' test @workerTests
+            & $script:YarnExe workspace '@project/worker' test @workerTests
         }) -and $allPassed
     }
 
     $allPassed = (Invoke-Check -Name 'Webapp TypeScript typecheck' -Action {
-        & $yarn.Source workspace '@project/webapp' typecheck
+        & $script:YarnExe workspace '@project/webapp' typecheck
     }) -and $allPassed
 
     $allPassed = (Invoke-Check -Name 'Worker TypeScript typecheck' -Action {
-        & $yarn.Source workspace '@project/worker' typecheck
+        & $script:YarnExe workspace '@project/worker' typecheck
     }) -and $allPassed
 
     $formatPaths = @(
@@ -183,7 +185,7 @@ try {
         'worker/src/tasks/audio-generation-orchestrator.service.spec.ts'
     )
     $allPassed = (Invoke-Check -Name 'Prettier check for TTS integration files' -Action {
-        & $yarn.Source prettier --check @formatPaths
+        & $script:YarnExe prettier --check @formatPaths
     }) -and $allPassed
 
     $allPassed = (Invoke-Check -Name 'PowerShell parser check' -Action {
