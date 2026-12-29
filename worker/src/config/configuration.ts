@@ -165,7 +165,7 @@ export default () => {
               path.join(process.env.WORKER_DATA_DIR || './data', 'local-tts')
           ),
           'models',
-          'VoxCPM2.gguf'
+          'VoxCPM2-BF16.gguf'
         ),
       mmprojPath:
         process.env.LOCAL_TTS_MMPROJ_PATH ||
@@ -175,17 +175,19 @@ export default () => {
               path.join(process.env.WORKER_DATA_DIR || './data', 'local-tts')
           ),
           'models',
-          'mmproj-VoxCPM2.gguf'
+          'mmproj-VoxCPM2-BF16.gguf'
         ),
       port: parseMs(process.env.LOCAL_TTS_PORT, 38881),
       gpuLayers: parseMs(process.env.LOCAL_TTS_GPU_LAYERS, 99),
       startupTimeoutMs: parseMs(process.env.LOCAL_TTS_STARTUP_TIMEOUT_MS, 180000),
       requestTimeoutMs: parseMs(process.env.LOCAL_TTS_REQUEST_TIMEOUT_MS, 900000),
       maxAudioBytes: parseMs(process.env.LOCAL_TTS_MAX_AUDIO_BYTES, 536870912),
-      modelRevision: process.env.LOCAL_TTS_MODEL_REVISION || 'unverified-local-model',
+      modelRevision: 'ggml-org/VoxCPM2-GGUF@7ea3060',
+      modelSha256: '64443012f0818a4397af4834d0203414103f97b2f8d3508f34a77f750d796eb8',
+      mmprojSha256: '2d0be367461d11e12a8544487491936a8f1d61d70d5313bb25dd50a4693be2ee',
       engineVersion: 'v1.2.0',
       engineCommit: '7b923e60af99239b876f33c192b736623ab573cf',
-      backend: process.env.LOCAL_TTS_BACKEND || 'unknown',
+      requiredBackend: 'Vulkan',
     },
 
     elevenlabs: {
