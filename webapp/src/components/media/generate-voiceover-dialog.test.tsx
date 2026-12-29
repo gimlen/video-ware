@@ -32,8 +32,8 @@ vi.mock('@/lib/pocketbase-client', () => ({
 }));
 
 const voiceCatalog = {
-  contract: 'autoactor.tts.v1',
-  busy: false,
+  contract: 'video-ware.local-tts.v1',
+  runtimeManagedByWorker: true,
   profiles: [
     {
       id: 'voice-main',
@@ -148,7 +148,7 @@ describe('GenerateVoiceoverDialog', () => {
       <GenerateVoiceoverDialog workspaceId="workspace-1" userId="user-1" />
     );
     expect(
-      await screen.findByText(/VoxCPM2 is generating audio/)
+      await screen.findByText(/local VoxCPM2 runtime is generating audio/)
     ).toBeInTheDocument();
 
     mocks.taskDetails.task = makeTask('success');
@@ -176,26 +176,17 @@ describe('GenerateVoiceoverDialog', () => {
     ).toBeInTheDocument();
   });
 
-  it('blocks submission while AutoActor is busy', async () => {
-    vi.mocked(fetch).mockResolvedValue(
-      jsonResponse({ ...voiceCatalog, busy: true })
-    );
-
+  it('loads the Video Ware-owned preset catalogue without requiring a second runtime service', async () => {
     render(
       <GenerateVoiceoverDialog workspaceId="workspace-1" userId="user-1" />
     );
     const dialog = await openDialog();
-
-    fireEvent.change(within(dialog).getByLabelText(/narration text/i), {
-      target: { value: 'A short narration.' },
-    });
-
-    expect(
-      await within(dialog).findByText(/currently generating another voice-over/i)
-    ).toBeInTheDocument();
-    expect(
-      within(dialog).getByRole('button', { name: /generate voice-over/i })
-    ).toBeDisabled();
-    expect(mocks.createGenerateSpeechTask).not.toHaveBeenCalled();
+    expect(within(dialog).getByRole('option', { name: /Main narrator/ })).toBeInTheDocument();
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch).toHaveBeenCalledWith(
+      '/api-next/local-tts/voices',
+      expect.objectContaining({ method: 'GET', cache: 'no-store' })
+    );
+    expect(voiceCatalog).not.toHaveProperty('busy');
   });
 });
