@@ -36,6 +36,7 @@ describe('LocalTtsRuntimeService', () => {
   });
 
   afterEach(async () => {
+    vi.unstubAllGlobals();
     await service.onApplicationShutdown();
     await rm(dataDir, { recursive: true, force: true });
   });
@@ -45,6 +46,60 @@ describe('LocalTtsRuntimeService', () => {
       name: 'LocalTtsEngineError',
     });
     await expect(service.ensureReady()).rejects.toBeInstanceOf(LocalTtsEngineError);
+  });
+
+  it('verifies /props reports the model managed by this Worker before accepting readiness', async () => {
+    const child = { exitCode: null, killed: false };
+    const internals = service as unknown as {
+      child?: typeof child;
+      processError?: string;
+      waitForReady(value: typeof child): Promise<void>;
+    };
+    internals.child = child;
+    const expectedModelPath = path.join(dataDir, 'missing', 'VoxCPM2-BF16.gguf');
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ status: 'ok' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ model_path: expectedModelPath }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await internals.waitForReady(child);
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(String(fetchMock.mock.calls[0][0])).toBe('http://127.0.0.1:38881/health');
+    expect(String(fetchMock.mock.calls[1][0])).toBe('http://127.0.0.1:38881/props');
+  });
+
+  it('refuses a healthy process on the local port when it serves a different model', async () => {
+    const child = { exitCode: null, killed: false };
+    const internals = service as unknown as {
+      child?: typeof child;
+      processError?: string;
+      waitForReady(value: typeof child): Promise<void>;
+    };
+    internals.child = child;
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ status: 'ok' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        model_path: path.join(dataDir, 'other-model.gguf'),
+      }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(internals.waitForReady(child)).rejects.toThrow(
+      'Refusing to send narration to an unrelated process'
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it('rejects a provisioned model whose SHA-256 differs from the pinned HF asset', async () => {
