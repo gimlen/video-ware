@@ -249,28 +249,88 @@ export class LocalTtsRuntimeService implements OnApplicationShutdown {
     const deadline = Date.now() + timeoutMs;
     let lastFailure = 'health endpoint has not become ready';
     while (Date.now() < deadline) {
-      if (child.exitCode !== null || this.child !== child || this.processError) {
-        throw new LocalTtsEngineError(this.processError || 'llama-server exited before becoming ready.');
+      if (
+        child.exitCode !== null ||
+        child.killed ||
+        this.child !== child ||
+        this.processError
+      ) {
+        throw new LocalTtsEngineError(
+          this.processError || 'llama-server exited before becoming ready.'
+        );
       }
+
       try {
         const response = await fetch(new URL('/health', this.baseUrl), {
           method: 'GET',
           cache: 'no-store',
           signal: AbortSignal.timeout(1500),
         });
-        if (response.ok) {
-          const value = (await response.json()) as Record<string, unknown>;
-          if (value.status === 'ok') return;
-          lastFailure = 'health endpoint returned an unexpected status';
-        } else {
+        if (!response.ok) {
           lastFailure = 'health endpoint returned HTTP ' + response.status;
+        } else {
+          const health = (await response.json()) as Record<string, unknown>;
+          if (health.status !== 'ok') {
+            lastFailure = 'health endpoint returned an unexpected status';
+          } else {
+            // A different local process may already be listening on the
+            // configured port. Health alone is not proof that this child
+            // loaded the pinned model. Verify the server's reported model
+            // before accepting readiness or sending any narration text.
+            const propsResponse = await fetch(new URL('/props', this.baseUrl), {
+              method: 'GET',
+              cache: 'no-store',
+              signal: AbortSignal.timeout(1500),
+            });
+            if (!propsResponse.ok) {
+              lastFailure = '/props returned HTTP ' + propsResponse.status;
+            } else {
+              const props = (await propsResponse.json()) as Record<string, unknown>;
+              if (typeof props.model_path !== 'string' || !props.model_path.trim()) {
+                throw new LocalTtsEngineError(
+                  'The local llama-server readiness response did not include model_path in /props.'
+                );
+              }
+
+              const expectedModelPath = path.resolve(this.modelPath);
+              const reportedModelPath = path.resolve(props.model_path);
+              const pathsMatch =
+                process.platform === 'win32'
+                  ? expectedModelPath.toLowerCase() === reportedModelPath.toLowerCase()
+                  : expectedModelPath === reportedModelPath;
+              if (!pathsMatch) {
+                throw new LocalTtsEngineError(
+                  'The configured local TTS port is serving a different model. Expected "' +
+                    expectedModelPath +
+                    '", received "' +
+                    reportedModelPath +
+                    '". Refusing to send narration to an unrelated process.'
+                );
+              }
+
+              if (
+                child.exitCode !== null ||
+                child.killed ||
+                this.child !== child ||
+                this.processError
+              ) {
+                throw new LocalTtsEngineError(
+                  this.processError || 'llama-server exited during readiness verification.'
+                );
+              }
+              return;
+            }
+          }
         }
       } catch (error) {
+        if (error instanceof LocalTtsEngineError) throw error;
         lastFailure = error instanceof Error ? error.message : String(error);
       }
       await delay(500);
     }
-    throw new LocalTtsEngineError('Timed out waiting for the local TTS runtime: ' + lastFailure);
+    throw new LocalTtsEngineError(
+      'Timed out waiting for the local TTS runtime: ' + lastFailure
+    );
   }
 
   private captureLog(source: string, chunk: Buffer): void {
