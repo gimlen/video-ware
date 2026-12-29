@@ -100,13 +100,13 @@ function Resolve-CMake {
     }
 
     $candidates = @(
-        (Join-Path $VisualStudioPath 'Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe')
+        (Join-Path $VisualStudioPath 'Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe')
     )
     if (-not [string]::IsNullOrWhiteSpace($env:ProgramFiles)) {
-        $candidates += Join-Path $env:ProgramFiles 'CMake\\bin\\cmake.exe'
+        $candidates += Join-Path $env:ProgramFiles 'CMake\bin\cmake.exe'
     }
     if (-not [string]::IsNullOrWhiteSpace(${env:ProgramFiles(x86)})) {
-        $candidates += Join-Path ${env:ProgramFiles(x86)} 'CMake\\bin\\cmake.exe'
+        $candidates += Join-Path ${env:ProgramFiles(x86)} 'CMake\bin\cmake.exe'
     }
 
     foreach ($candidate in $candidates) {
@@ -389,7 +389,7 @@ try {
         $vs = Assert-VisualStudio2022
         $cmakeExe = Resolve-CMake -ExplicitPath $CMakePath -VisualStudioPath $vs
         $cmakeVersionText = (& $cmakeExe --version 2>&1 | Select-Object -First 1)
-        if ($LASTEXITCODE -ne 0 -or [string]$cmakeVersionText -notmatch 'cmake version (\\d+\\.\\d+\\.\\d+)') {
+        if ($LASTEXITCODE -ne 0 -or [string]$cmakeVersionText -notmatch 'cmake version (\d+\.\d+\.\d+)') {
             throw "Could not determine the CMake version from '$cmakeExe'."
         }
         $cmakeVersion = [version]$Matches[1]
