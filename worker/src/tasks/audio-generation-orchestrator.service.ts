@@ -333,7 +333,7 @@ export class AudioGenerationOrchestratorService {
         audio.toString('ascii', 0, 4) === 'fLaC';
       if (!validWav && !validMp3 && !validFlac) {
         throw new LocalTtsEngineError(
-          'Speaker reference bytes do not match the stored WAV/MP3 file extension.'
+          'Speaker reference bytes do not match the stored WAV/MP3/FLAC file extension.'
         );
       }
 
