@@ -79,6 +79,7 @@ Only one AutoActor server process may use a given `AUTOACTOR_VOXCPM2_OUTPUT_DIR`
 - Submitting the dialog creates a `generate_speech` PocketBase Task. The worker queues it on `SPEECH` with `jobId = task.id`.
 - The Task ID is also the AutoActor `request_id`. Retries do not create a new ID.
 - The worker creates/reuses an Upload in `queued`, obtains a validated WAV, writes it to the deterministic storage path, and updates the Upload with `externalPath`, `size`, `bytesUploaded`, and `status=uploaded`.
+- A permanent AutoActor/contract error marks a still-queued Upload `failed`; an already-uploaded or ready record is not downgraded. Transient/unknown-outcome failures leave the queued Upload available for a same-ID retry.
 - The existing PocketBase Upload hook verifies file completeness and creates a `full_ingest` Task. The existing `IngestOrchestratorService` creates/reuses Media and fans out the normal processing tasks.
 - The resulting WAV is ordinary audio Media. The current UI does not place it automatically on the timeline; add it to the timeline through the existing editor flow.
 
