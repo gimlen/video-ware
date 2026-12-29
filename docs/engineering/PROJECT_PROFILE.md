@@ -9,7 +9,7 @@ This profile records the architecture observed in the repository. It is not a gu
 
 ## Product and scope
 
-Video Ware is a browser-based media editor with a Media library, multi-track timeline, background processing, and FFmpeg-based rendering. The current AutoActor feature adds local voiceover generation as ordinary audio media. It does not replace the editor, create another timeline, automatically position narration clips, or provide word-level TTS alignment.
+Video Ware is a browser-based media editor with a Media library, multi-track timeline, background processing, and FFmpeg-based rendering. The standalone local-TTS feature adds voiceover generation as ordinary audio media using an inference engine managed by Video Ware. It does not replace the editor, create another timeline, automatically position narration clips, or provide word-level TTS alignment.
 
 ## Repository and stack
 
@@ -25,7 +25,7 @@ Video Ware is a browser-based media editor with a Media library, multi-track tim
 | Media storage | Existing local or S3 backends behind `StorageService` |
 | Render | Existing timeline render tasks and FFmpeg pipeline |
 | Web tests | Vitest with happy-dom, Testing Library and jest-dom; no Playwright configuration or E2E project is present in this branch |
-| Local TTS peer | Separate AutoActor service over HTTP; not vendored into this repository |
+| Local TTS engine | Pinned local llama.cpp runtime, supervised by the Video Ware Worker; no AutoActor service |
 
 Exact runtime versions for PocketBase, Redis, and FFmpeg depend on the deployment and are not asserted here.
 
@@ -42,29 +42,30 @@ Exact runtime versions for PocketBase, Redis, and FFmpeg depend on the deploymen
 - The workspace Tasks type filter includes `generate_speech` (`Generate Voice-over`).
 - The timeline and FFmpeg render flow remain the existing source of truth for editing and export.
 
-## Local AutoActor voiceover path
+## Standalone local voiceover path
 
-1. Media page UI opens `GenerateVoiceoverDialog`.
-2. Voice options are requested through the authenticated Next.js route `/api-next/local-tts/voices`. The AutoActor bearer token remains on the server.
-3. The webapp creates a PocketBase Task of type `generate_speech`.
-4. The worker routes it to BullMQ `SPEECH`, with the Task ID as the stable job ID.
-5. `AutoActorSpeechProcessor` verifies task identity and delegates to `AudioGenerationOrchestratorService`.
-6. The orchestrator calls AutoActor with the same Task ID as `request_id`, validates the returned WAV/provenance, writes it through `StorageService`, and finalizes an Upload record.
-7. The Upload transition triggers the existing `full_ingest` path. Media is created/reused using the existing ingest code.
+1. Media page UI opens GenerateVoiceoverDialog.
+2. The UI loads Video Ware's own local voice catalogue/configuration API. No AutoActor URL or token is involved.
+3. The webapp creates a PocketBase Task of type generate_speech.
+4. The worker routes it to BullMQ SPEECH, with the Task ID as the stable job ID.
+5. The worker validates the request against Video Ware-owned voice presets and workspace-authorized reference media.
+6. A worker-owned runtime manager verifies the pinned local engine/model assets, starts or reuses the managed loopback-only inference process, and checks readiness.
+7. The worker persists an idempotency journal entry before synthesis, submits the request to its managed engine process, validates the completed WAV and records SHA-256/provenance.
+8. The orchestrator writes the WAV through the existing StorageService and finalizes an ordinary Upload.
+9. The Upload transition triggers the existing full_ingest path. Media is created/reused through the existing ingest code.
 
-AutoActor is an independent proprietary project. The boundary is HTTP contract `autoactor.tts.v1`; source code must not be copied into this AGPL-3.0-only repository.
-
+The engine process is an internal implementation detail supervised by Video Ware. Users do not install or launch a second application. Model and binary assets are provisioned into Video Ware's configured data directories and are not committed to Git. After provisioning, the generation path must work without network access.
 ## Key constraints and risks
 
-- A retry must reuse the original Task ID/request ID. A changed ID could duplicate synthesis after an uncertain network outcome.
-- AutoActor stores a durable request journal and completed WAV in its configured output directory. TTS HTTP API requests sharing the same output/journal directory use an OS-managed lock (`.autoactor-tts-api.lock`) held across journal inspection, synthesis/replay, and response preparation. Competing API requests receive an explicitly retryable `503`; `/api/tts/health` reports the shared runtime as busy.
-- This lock coordinates cooperating TTS HTTP API instances that resolve to the same output directory. It does not yet coordinate legacy UI/project synthesis routes running in separate processes. Until those entry points share the lock, run one AutoActor server process per runtime. Keep the output directory on local storage and use the same configured path for all API instances.
-- AutoActor returns a retryable `503` only for runtime-busy responses carrying `X-AutoActor-Retryable: true`. Permanent HTTP responses are not retried automatically by the speech processor. Transport failures with unknown outcomes remain retryable under the same ID.
-- When AutoActor binds beyond loopback, it exposes only its authenticated TTS API routes; non-TTS UI/project routes are blocked. The service has no built-in TLS. Use only a trusted private network/VPN and firewall the port; never expose it directly to the public Internet.
-- The worker timeout defaults to 1,000,000 ms; the VoxCPM2 CLI timeout defaults to 900 seconds. Runtime load and generation time vary by host/GPU.
-- The current payload carries text/profile/seed/instruction/generation parameters. It does not carry alignment timestamps, diarization, subtitle output, or timeline placement.
-- A queue task becoming successful and a WAV appearing in Media are separate lifecycle steps; verify the Upload hook and full-ingest result rather than treating synthesis completion alone as end-to-end success.
-
+- A retry must reuse the original PocketBase Task ID as the local synthesis idempotency key. A changed ID could duplicate generation after an uncertain worker outcome.
+- The worker journal must fingerprint normalized request inputs and record engine/model identity before launching synthesis. Replaying a completed entry must verify the stored WAV; an interrupted/unknown entry must be reconciled, not blindly regenerated.
+- TTS execution must be serialized per runtime/model unless bounded concurrency is explicitly supported and tested. A stale/unknown lock must fail closed; recovery must be explicit and auditable.
+- The managed engine process must bind only to loopback, be launched without a shell, have bounded logs/output/timeouts, and be terminated on shutdown/cancellation where supported.
+- The pinned llama.cpp TTS server supports WAV output and speaker-reference input. VoxCPM2 supports a leading natural-language voice description and speaker WAV reference. Engine capabilities and accepted parameters must be verified against the pinned version, not inferred from other model backends.
+- The selected engine and model files are third-party assets. Pin revisions and checksums, preserve license notices, and do not place weights or generated binaries in Git.
+- A generated WAV must pass structural and audio-metadata validation before storage. Normalize to the Video Ware ingest contract rather than assuming every model emits the same channel count or sample rate.
+- PocketBase Task completion and the appearance of an Audio Media record are separate lifecycle steps; verify the ordinary Upload hook and full-ingest result.
+- Word-level alignment, captions, diarization and automatic timeline placement remain out of scope until separate evidence/contracts exist.
 ## Development commands
 
 From repository root:
