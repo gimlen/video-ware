@@ -94,6 +94,8 @@ describe('LocalTtsEngineService', () => {
     expect(first.audioSha256).toMatch(/^[0-9A-F]{64}$/);
     expect(second.audioSha256).toBe(first.audioSha256);
     expect(second.audio.equals(wav)).toBe(true);
+    expect(first.backend).toBe('Vulkan');
+    expect(second.backend).toBe('Vulkan');
     expect(mockFetch).toHaveBeenCalledTimes(1);
     expect(runtime.ensureReady).toHaveBeenCalledTimes(1);
     const requestBody = JSON.parse(String(mockFetch.mock.calls[0][1].body));
@@ -109,6 +111,7 @@ describe('LocalTtsEngineService', () => {
     const journal = JSON.parse(await readFile(path.join(dataDir, 'journal', 'task-tts-1.json'), 'utf8'));
     expect(journal.state).toBe('completed');
     expect(journal.audioSha256).toBe(first.audioSha256);
+    expect(journal.backend).toBe('Vulkan');
     const artifact = await readFile(path.join(dataDir, 'artifacts', 'task-tts-1.wav'));
     expect(artifact.equals(wav)).toBe(true);
   });
