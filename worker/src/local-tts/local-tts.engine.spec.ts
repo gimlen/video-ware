@@ -348,6 +348,30 @@ describe('LocalTtsEngineService', () => {
     expect(mockFetch).toHaveBeenCalledTimes(1);
   });
 
+  it('blocks automatic retry when persisting an unknown journal outcome also fails', async () => {
+    mockFetch.mockRejectedValueOnce(new Error('connection reset'));
+
+    const journalWriter = engine as unknown as {
+      writeJournal: (filePath: string, record: unknown) => Promise<void>;
+    };
+    const originalWriteJournal = journalWriter.writeJournal.bind(engine);
+    const writeSpy = vi.spyOn(journalWriter, 'writeJournal');
+    writeSpy
+      .mockImplementationOnce((filePath, record) =>
+        originalWriteJournal(filePath, record)
+      )
+      .mockRejectedValueOnce(new Error('disk full'));
+
+    await expect(engine.synthesize('task-tts-journal-write-failed', payload))
+      .rejects.toMatchObject({
+        outcomeUnknown: true,
+        retryable: false,
+      });
+
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    writeSpy.mockRestore();
+  });
+
   it('reports an existing cross-process runtime lock as the only retryable engine error', async () => {
     const journalDir = path.join(dataDir, 'journal');
     await mkdir(journalDir, { recursive: true });
