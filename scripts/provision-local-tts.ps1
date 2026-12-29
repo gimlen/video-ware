@@ -270,7 +270,9 @@ try {
     $DataDir = [IO.Path]::GetFullPath($DataDir)
     New-Item -ItemType Directory -Path $DataDir -Force | Out-Null
     Write-Host "Video Ware local TTS data root: $DataDir"
-    $gitExe = Assert-RequiredCommand -Name 'git'
+    $runtimePath = Join-Path $DataDir 'runtime'
+    $runtimeAlreadyProvisioned = Test-Path -LiteralPath (Join-Path $runtimePath 'runtime.manifest.json') -PathType Leaf
+
     $cmakeExe = Assert-RequiredCommand -Name 'cmake'
     $cmakeVersionText = (& $cmakeExe --version 2>&1 | Select-Object -First 1)
     if ($LASTEXITCODE -ne 0 -or [string]$cmakeVersionText -notmatch 'cmake version (\d+\.\d+\.\d+)') {
@@ -285,8 +287,15 @@ try {
     Write-Host "Visual Studio toolchain: $vs"
     Write-Host "Vulkan SDK: $sdk"
 
-    $sourceRoot = Join-Path $DataDir 'source'
-    $sourcePath = Ensure-PinnedSource -SourceRoot $sourceRoot -GitExe $gitExe
+    if ($runtimeAlreadyProvisioned) {
+        Write-Host 'Pinned llama-server runtime already exists; source checkout and Git are not required for this verification/provisioning pass.'
+        $sourcePath = Join-Path $DataDir 'sourcellama.cpp'
+    }
+    else {
+        $gitExe = Assert-RequiredCommand -Name 'git'
+        $sourceRoot = Join-Path $DataDir 'source'
+        $sourcePath = Ensure-PinnedSource -SourceRoot $sourceRoot -GitExe $gitExe
+    }
     $null = Ensure-Runtime -DataRoot $DataDir -SourcePath $sourcePath -CMakeExe $cmakeExe -VulkanSdk $sdk
 
     $modelsDir = Join-Path $DataDir 'models'
@@ -322,6 +331,7 @@ try {
     Write-Host "mmproj: $mmprojPath ($script:MmprojSha256)"
     Write-Host 'Backend: Vulkan (runtime manifest verified by Worker)'
     Write-Host 'Generation will remain local/offline after provisioning.'
+    Write-Host 'Repeat provisioning is local-only while the pinned runtime and model assets remain present; external repositories are contacted only when a required asset is missing.'
 }
 catch {
     Write-Error $_
