@@ -139,7 +139,7 @@ AutoActor exposes the versioned `autoactor.tts.v1` HTTP contract backed by its V
 
 **Verification gate — OPEN:** run orchestrator and processor tests. Then verify on a real PocketBase/worker/storage stack that one Upload transition creates one full-ingest task and one audio Media record.
 
-## 5. Voice selection and narration creation UI — PARTIAL
+## 5. Voice selection and narration creation UI — IMPLEMENTED
 
 **Key paths**
 - `webapp/src/app/api-next/local-tts/voices/route.ts`
