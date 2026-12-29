@@ -20,7 +20,7 @@ The branch now contains an automated Windows provisioning script, pinned runtime
 **Model package**
 
 - Project: `ggml-org/VoxCPM2-GGUF`
-- Revision: `7ea3060`
+- Revision: `7ea3060b0878d56dc14325b24daadd18de7a943c`
 - License: Apache-2.0 according to the upstream GGUF repository metadata.
 - Main model: `VoxCPM2-BF16.gguf`
 - Main model SHA-256: `64443012f0818a4397af4834d0203414103f97b2f8d3508f34a77f750d796eb8`
@@ -35,7 +35,7 @@ Upstream references:
 - https://github.com/ggml-org/llama.cpp/blob/v1.2.0/tools/server/README.md
 - https://github.com/ggml-org/llama.cpp/blob/v1.2.0/docs/build.md
 - https://github.com/ggml-org/llama.cpp/blob/v1.2.0/LICENSE
-- https://huggingface.co/ggml-org/VoxCPM2-GGUF/tree/7ea3060
+- https://huggingface.co/ggml-org/VoxCPM2-GGUF/tree/7ea3060b0878d56dc14325b24daadd18de7a943c
 
 The versioned TTS documentation describes voice design through a natural-language description at the beginning of the text and voice cloning from a speaker WAV. The current Video Ware UI uses original built-in voice-direction presets. User-selectable speaker reference media is not implemented yet.
 
