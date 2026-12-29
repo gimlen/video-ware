@@ -70,6 +70,17 @@ function normalizePrefix(raw: string | undefined, fallback: string): string {
 }
 
 export default () => {
+  // Anchor local data paths to the monorepo root instead of process.cwd().
+  // This keeps provisioning and Worker startup aligned whether Nest is
+  // launched from the repository root or from the worker workspace.
+  const applicationRoot = path.resolve(__dirname, '../../..');
+  const workerDataDir = path.resolve(
+    applicationRoot,
+    process.env.WORKER_DATA_DIR || 'data'
+  );
+  const localTtsDataDir = process.env.LOCAL_TTS_DATA_DIR
+    ? path.resolve(applicationRoot, process.env.LOCAL_TTS_DATA_DIR)
+    : path.join(workerDataDir, 'local-tts');
   const redisConfig = parseRedisUrl(process.env.REDIS_URL);
 
   return {
@@ -143,37 +154,25 @@ export default () => {
 
     localTts: {
       enabled: process.env.LOCAL_TTS_ENABLED !== 'false',
-      dataDir: path.resolve(
-        process.env.LOCAL_TTS_DATA_DIR ||
-          path.join(process.env.WORKER_DATA_DIR || './data', 'local-tts')
-      ),
+      dataDir: localTtsDataDir,
       executablePath:
         process.env.LOCAL_TTS_EXECUTABLE_PATH ||
         path.join(
-          path.resolve(
-            process.env.LOCAL_TTS_DATA_DIR ||
-              path.join(process.env.WORKER_DATA_DIR || './data', 'local-tts')
-          ),
+          localTtsDataDir,
           'runtime',
           process.platform === 'win32' ? 'llama-server.exe' : 'llama-server'
         ),
       modelPath:
         process.env.LOCAL_TTS_MODEL_PATH ||
         path.join(
-          path.resolve(
-            process.env.LOCAL_TTS_DATA_DIR ||
-              path.join(process.env.WORKER_DATA_DIR || './data', 'local-tts')
-          ),
+          localTtsDataDir,
           'models',
           'VoxCPM2-BF16.gguf'
         ),
       mmprojPath:
         process.env.LOCAL_TTS_MMPROJ_PATH ||
         path.join(
-          path.resolve(
-            process.env.LOCAL_TTS_DATA_DIR ||
-              path.join(process.env.WORKER_DATA_DIR || './data', 'local-tts')
-          ),
+          localTtsDataDir,
           'models',
           'mmproj-VoxCPM2-BF16.gguf'
         ),
