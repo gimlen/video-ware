@@ -63,7 +63,7 @@ function Invoke-Check {
 }
 
 try {
-    Set-Content -LiteralPath $reportPath -Value "Video Ware local AutoActor TTS verification - $(Get-Date -Format o)" -Encoding UTF8
+    Set-Content -LiteralPath $reportPath -Value "Video Ware standalone local TTS verification - $(Get-Date -Format o)" -Encoding UTF8
 
     $branch = (& git branch --show-current).Trim()
     if ($LASTEXITCODE -ne 0) {
@@ -143,7 +143,7 @@ try {
 
     Write-ReportLine "Node.js: $nodeVersion"
     Write-ReportLine "Yarn: $yarnVersion"
-    Write-ReportLine 'AutoActor API / VoxCPM2 synthesis: NOT STARTED'
+    Write-ReportLine 'Managed llama-server / live VoxCPM2 synthesis: NOT STARTED'
     Write-ReportLine 'PocketBase, Redis and external services: NOT REQUIRED'
 
     $allPassed = (Invoke-Check -Name 'Build shared workspace contracts' -Action {
@@ -157,8 +157,8 @@ try {
         'src/components/task/task-type-filter.spec.ts'
     )
     $workerTests = @(
-        'src/local-tts/autoactor-tts.client.spec.ts',
-        'src/local-tts/autoactor-speech.processor.spec.ts',
+        'src/local-tts/local-tts.engine.spec.ts',
+        'src/local-tts/local-tts-speech.processor.spec.ts',
         'src/tasks/audio-generation-orchestrator.service.spec.ts',
         'src/config/__tests__/local-tts-config.spec.ts',
         'src/queue/queue.service.speech.spec.ts'
@@ -176,7 +176,7 @@ try {
         $allPassed = (Invoke-Check -Name 'Focused webapp voiceover component and helper tests' -Action {
             & $script:YarnExe workspace '@project/webapp' test @webappTests
         }) -and $allPassed
-        $allPassed = (Invoke-Check -Name 'Focused worker AutoActor client, processor, queue and Upload tests' -Action {
+        $allPassed = (Invoke-Check -Name 'Focused worker local engine, processor, queue and Upload tests' -Action {
             & $script:YarnExe workspace '@project/worker' test @workerTests
         }) -and $allPassed
     }
@@ -198,10 +198,12 @@ try {
         'webapp/src/components/task/task-format.spec.ts',
         'webapp/src/components/task/task-type-filter.tsx',
         'webapp/src/components/task/task-type-filter.spec.ts',
-        'worker/src/local-tts/autoactor-tts.client.ts',
-        'worker/src/local-tts/autoactor-tts.client.spec.ts',
-        'worker/src/local-tts/autoactor-speech.processor.ts',
-        'worker/src/local-tts/autoactor-speech.processor.spec.ts',
+        'worker/src/local-tts/local-tts.errors.ts',
+        'worker/src/local-tts/local-tts.runtime.ts',
+        'worker/src/local-tts/local-tts.engine.ts',
+        'worker/src/local-tts/local-tts.engine.spec.ts',
+        'worker/src/local-tts/local-tts-speech.processor.ts',
+        'worker/src/local-tts/local-tts-speech.processor.spec.ts',
         'worker/src/tasks/audio-generation-orchestrator.service.ts',
         'worker/src/tasks/audio-generation-orchestrator.service.spec.ts'
     )
