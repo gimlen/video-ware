@@ -74,6 +74,16 @@ export const validationSchema = Joi.object({
   ENABLE_SPEAKER_TRANSCRIPTION: Joi.string().optional(),
   ELEVENLABS_API_KEY: Joi.string().optional(),
 
+  // Optional local AutoActor/VoxCPM2 text-to-speech integration
+  AUTOACTOR_TTS_ENABLED: Joi.string().valid('true', 'false').optional(),
+  AUTOACTOR_TTS_BASE_URL: Joi.string()
+    .uri({ scheme: ['http', 'https'] })
+    .optional(),
+  AUTOACTOR_TTS_API_TOKEN: Joi.string().min(16).optional(),
+  AUTOACTOR_TTS_TIMEOUT_MS: Joi.string()
+    .pattern(/^[1-9]\\d*$/)
+    .optional(),
+
   // Google Cloud configuration
   GOOGLE_PROJECT_ID: Joi.string().optional(),
   GOOGLE_CLOUD_KEY_FILE: Joi.string().optional(),
