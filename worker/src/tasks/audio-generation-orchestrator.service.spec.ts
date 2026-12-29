@@ -1,5 +1,9 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { StorageBackendType, UploadStatus } from '@project/shared';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createHash } from 'node:crypto';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { MediaType, StorageBackendType, UploadStatus } from '@project/shared';
 import { AudioGenerationOrchestratorService } from './audio-generation-orchestrator.service';
 import { PocketBaseService } from '../shared/services/pocketbase.service';
 import { StorageService } from '../shared/services/storage.service';
@@ -16,14 +20,22 @@ describe('AudioGenerationOrchestratorService', () => {
   const taskMutator = {
     ensureFullIngestTask: vi.fn(),
   };
+  const mediaMutator = {
+    getById: vi.fn(),
+  };
   const pocketbase = {
     uploadMutator,
     taskMutator,
+    mediaMutator,
     getClient: () => ({
       filter: (source: string, _bindings: Record<string, unknown>) => source,
     }),
   };
-  const storage = { upload: vi.fn() };
+  const storage = {
+    upload: vi.fn(),
+    resolveFilePath: vi.fn(),
+    cleanup: vi.fn(),
+  };
   const localEngine = { synthesize: vi.fn() };
   const config = {
     get: vi.fn((key: string, fallback?: unknown) =>
@@ -32,6 +44,7 @@ describe('AudioGenerationOrchestratorService', () => {
   };
 
   let service: AudioGenerationOrchestratorService;
+  let referenceDir: string;
 
   const payload = {
     text: 'Текст для локальной озвучки.',
@@ -60,8 +73,12 @@ describe('AudioGenerationOrchestratorService', () => {
     backend: 'Vulkan',
   };
 
-  beforeEach(() => {
+  beforeEach(async () => {
     vi.clearAllMocks();
+    referenceDir = await mkdtemp(path.join(os.tmpdir(), 'video-ware-tts-reference-'));
+    mediaMutator.getById.mockResolvedValue(null);
+    storage.resolveFilePath.mockResolvedValue(path.join(referenceDir, 'speaker-reference.mp3'));
+    storage.cleanup.mockResolvedValue(undefined);
     uploadMutator.getFirstByFilter.mockResolvedValue(null);
     taskMutator.ensureFullIngestTask.mockResolvedValue({
       task: { id: 'full-ingest-1' },
@@ -91,6 +108,10 @@ describe('AudioGenerationOrchestratorService', () => {
       localEngine as unknown as LocalTtsEngineService,
       config as unknown as ConfigService
     );
+  });
+
+  afterEach(async () => {
+    await rm(referenceDir, { recursive: true, force: true });
   });
 
   it('stores the local engine WAV as one ordinary Upload with a deterministic path', async () => {
@@ -149,6 +170,138 @@ describe('AudioGenerationOrchestratorService', () => {
     );
     expect(localEngine.synthesize).toHaveBeenCalledWith('task-tts-1', payload);
     expect(storage.upload).toHaveBeenCalledWith('uploads/workspace-1/upload-1/original.wav', synthesis.audio);
+  });
+
+  it('loads a workspace-owned WAV/MP3 Media reference and passes its hash to VoxCPM2', async () => {
+    const referenceBytes = Buffer.from([0x49, 0x44, 0x33, 0x04, 0, 0, 0, 0]);
+    const referencePath = path.join(referenceDir, 'speaker-reference.mp3');
+    await writeFile(referencePath, referenceBytes);
+    const referenceUpload = {
+      id: 'upload-reference-1',
+      WorkspaceRef: 'workspace-1',
+      UserRef: 'user-2',
+      status: UploadStatus.READY,
+      storageBackend: StorageBackendType.LOCAL,
+      externalPath: 'uploads/workspace-1/upload-reference-1/original.mp3',
+    };
+    mediaMutator.getById.mockResolvedValue({
+      id: 'media-reference-1',
+      WorkspaceRef: 'workspace-1',
+      mediaType: MediaType.AUDIO,
+      duration: 8,
+      expand: { UploadRef: referenceUpload },
+    });
+    storage.resolveFilePath.mockResolvedValue(referencePath);
+    localEngine.synthesize.mockImplementation(async (_taskId, _payload, reference) => ({
+      ...synthesis,
+      referenceMediaId: reference.mediaId,
+      referenceSha256: reference.sha256,
+    }));
+
+    const result = await service.generate(
+      'task-tts-1',
+      'workspace-1',
+      'user-1',
+      { ...payload, referenceMediaId: 'media-reference-1' }
+    );
+
+    const expectedSha = createHash('sha256')
+      .update(referenceBytes)
+      .digest('hex')
+      .toUpperCase();
+    expect(mediaMutator.getById).toHaveBeenCalledWith('media-reference-1', ['UploadRef']);
+    expect(storage.resolveFilePath).toHaveBeenCalledWith({
+      storagePath: referenceUpload.externalPath,
+      storageBackend: StorageBackendType.LOCAL,
+      recordId: referenceUpload.id,
+    });
+    expect(localEngine.synthesize).toHaveBeenCalledWith(
+      'task-tts-1',
+      { ...payload, referenceMediaId: 'media-reference-1' },
+      expect.objectContaining({
+        mediaId: 'media-reference-1',
+        fileName: 'speaker-reference.mp3',
+        mimeType: 'audio/mpeg',
+        sha256: expectedSha,
+      })
+    );
+    expect(storage.cleanup).toHaveBeenCalledWith(referencePath);
+    expect(result).toMatchObject({
+      referenceMediaId: 'media-reference-1',
+      referenceSha256: expectedSha,
+    });
+  });
+
+  it('rejects a speaker reference from another workspace before creating an Upload', async () => {
+    mediaMutator.getById.mockResolvedValue({
+      id: 'media-reference-1',
+      WorkspaceRef: 'workspace-other',
+      mediaType: MediaType.AUDIO,
+      duration: 8,
+      expand: {
+        UploadRef: {
+          id: 'upload-reference-1',
+          WorkspaceRef: 'workspace-other',
+          status: UploadStatus.READY,
+          externalPath: 'uploads/workspace-other/upload-reference-1/original.mp3',
+        },
+      },
+    });
+
+    await expect(service.generate(
+      'task-tts-1',
+      'workspace-1',
+      'user-1',
+      { ...payload, referenceMediaId: 'media-reference-1' }
+    )).rejects.toThrow('same workspace');
+
+    expect(uploadMutator.create).not.toHaveBeenCalled();
+    expect(localEngine.synthesize).not.toHaveBeenCalled();
+  });
+
+  it('rejects non-audio Media and speaker references longer than 30 seconds', async () => {
+    mediaMutator.getById.mockResolvedValue({
+      id: 'media-reference-1',
+      WorkspaceRef: 'workspace-1',
+      mediaType: MediaType.VIDEO,
+      duration: 8,
+      expand: {
+        UploadRef: {
+          id: 'upload-reference-1',
+          WorkspaceRef: 'workspace-1',
+          status: UploadStatus.READY,
+          externalPath: 'uploads/workspace-1/upload-reference-1/original.mp3',
+        },
+      },
+    });
+    await expect(service.generate(
+      'task-tts-1',
+      'workspace-1',
+      'user-1',
+      { ...payload, referenceMediaId: 'media-reference-1' }
+    )).rejects.toThrow('audio Media record');
+
+    mediaMutator.getById.mockResolvedValue({
+      id: 'media-reference-1',
+      WorkspaceRef: 'workspace-1',
+      mediaType: MediaType.AUDIO,
+      duration: 31,
+      expand: {
+        UploadRef: {
+          id: 'upload-reference-1',
+          WorkspaceRef: 'workspace-1',
+          status: UploadStatus.READY,
+          externalPath: 'uploads/workspace-1/upload-reference-1/original.mp3',
+        },
+      },
+    });
+    await expect(service.generate(
+      'task-tts-1',
+      'workspace-1',
+      'user-1',
+      { ...payload, referenceMediaId: 'media-reference-1' }
+    )).rejects.toThrow('no longer than 30 seconds');
+    expect(localEngine.synthesize).not.toHaveBeenCalled();
   });
 
   it('refuses to write into an Upload path that does not match the deterministic key', async () => {
