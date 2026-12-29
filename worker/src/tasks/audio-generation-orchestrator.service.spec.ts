@@ -3,7 +3,8 @@ import { StorageBackendType, UploadStatus } from '@project/shared';
 import { AudioGenerationOrchestratorService } from './audio-generation-orchestrator.service';
 import { PocketBaseService } from '../shared/services/pocketbase.service';
 import { StorageService } from '../shared/services/storage.service';
-import { AutoActorTtsClient, AutoActorTtsClientError } from '../local-tts/autoactor-tts.client';
+import { LocalTtsEngineService } from '../local-tts/local-tts.engine';
+import { LocalTtsEngineError } from '../local-tts/local-tts.errors';
 import { ConfigService } from '@nestjs/config';
 
 describe('AudioGenerationOrchestratorService', () => {
@@ -19,7 +20,7 @@ describe('AudioGenerationOrchestratorService', () => {
     }),
   };
   const storage = { upload: vi.fn() };
-  const autoActor = { synthesize: vi.fn() };
+  const localEngine = { synthesize: vi.fn() };
   const config = {
     get: vi.fn((key: string, fallback?: unknown) =>
       key === 'storage.type' ? StorageBackendType.LOCAL : fallback
@@ -30,30 +31,29 @@ describe('AudioGenerationOrchestratorService', () => {
 
   const payload = {
     text: 'Текст для локальной озвучки.',
-    voiceProfileId: 'voice-main',
+    voiceProfileId: 'clear-narrator',
     seed: 42,
-    generationParameters: { steps: 200, timesteps: 10, cfg: 2, temperature: 1 },
+    generationParameters: { steps: 10, cfg: 2, temperature: 1 },
   };
 
   const synthesis = {
     audio: Buffer.from('wav-fixture'),
     audioSha256: 'A'.repeat(64),
-    requestId: 'task-tts-1',
-    voiceProfileId: 'voice-main',
+    taskId: 'task-tts-1',
+    voiceProfileId: 'clear-narrator',
     durationSeconds: 2.5,
     sampleRateHz: 48_000,
     channels: 1,
     bitDepth: 16,
     elapsedSeconds: 4.5,
     rtf: 1.8,
-    adapter: 'voxcpm2-cli',
-    adapterVersion: '1.0',
+    adapter: 'llama.cpp',
+    adapterVersion: 'v1.2.0',
     model: 'VoxCPM2',
     modelRevision: 'model-revision',
-    runtime: 'voxcpm2-cli',
-    runtimeRevision: 'runtime-revision',
+    runtime: 'llama-server',
+    runtimeRevision: '7b923e60af99239b876f33c192b736623ab573cf',
     backend: 'Vulkan',
-    referenceSha256: 'B'.repeat(64),
   };
 
   beforeEach(() => {
@@ -67,82 +67,58 @@ describe('AudioGenerationOrchestratorService', () => {
       WorkspaceRef: 'workspace-1',
       UserRef: 'user-1',
     });
-    uploadMutator.update.mockImplementation(
-      async (id: string, changes: Record<string, unknown>) => ({
-        id,
-        name: changes.name,
-        size: changes.size,
-        status: changes.status,
-        externalPath: changes.externalPath,
-        bytesUploaded: changes.bytesUploaded,
-      })
-    );
+    uploadMutator.update.mockImplementation(async (id: string, changes: Record<string, unknown>) => ({
+      id,
+      name: changes.name,
+      size: changes.size,
+      status: changes.status,
+      externalPath: changes.externalPath,
+      bytesUploaded: changes.bytesUploaded,
+    }));
     storage.upload.mockResolvedValue(undefined);
-    autoActor.synthesize.mockResolvedValue(synthesis);
+    localEngine.synthesize.mockResolvedValue(synthesis);
     service = new AudioGenerationOrchestratorService(
       pocketbase as unknown as PocketBaseService,
       storage as unknown as StorageService,
-      autoActor as unknown as AutoActorTtsClient,
+      localEngine as unknown as LocalTtsEngineService,
       config as unknown as ConfigService
     );
   });
 
-  it('stores the AutoActor WAV as one ordinary Upload with a deterministic path', async () => {
-    const result = await service.generate(
-      'task-tts-1',
-      'workspace-1',
-      'user-1',
-      payload
-    );
-
-    expect(autoActor.synthesize).toHaveBeenCalledWith(
-      expect.objectContaining({
-        requestId: 'task-tts-1',
-        text: payload.text,
-        voiceProfileId: 'voice-main',
-        seed: 42,
-      })
-    );
-    expect(uploadMutator.create).toHaveBeenCalledWith(
-      expect.objectContaining({
-        name: 'narration-task-tts-1.wav',
-        size: 0,
-        status: UploadStatus.QUEUED,
-        WorkspaceRef: 'workspace-1',
-        UserRef: 'user-1',
-      })
-    );
+  it('stores the local engine WAV as one ordinary Upload with a deterministic path', async () => {
+    const result = await service.generate('task-tts-1', 'workspace-1', 'user-1', payload);
+    expect(localEngine.synthesize).toHaveBeenCalledWith('task-tts-1', payload);
+    expect(uploadMutator.create).toHaveBeenCalledWith(expect.objectContaining({
+      name: 'narration-task-tts-1.wav',
+      size: 0,
+      status: UploadStatus.QUEUED,
+      WorkspaceRef: 'workspace-1',
+      UserRef: 'user-1',
+    }));
     expect(uploadMutator.getFirstByFilter).toHaveBeenCalledWith(
       'WorkspaceRef = {:workspaceId} && UserRef = {:userId} && name = {:fileName}'
     );
-    expect(storage.upload).toHaveBeenCalledWith(
-      'uploads/workspace-1/upload-1/original.wav',
-      synthesis.audio
-    );
-    expect(uploadMutator.update).toHaveBeenCalledWith(
-      'upload-1',
-      expect.objectContaining({
-        name: 'narration-task-tts-1.wav',
-        size: synthesis.audio.length,
-        status: UploadStatus.UPLOADED,
-        storageBackend: StorageBackendType.LOCAL,
-        externalPath: 'uploads/workspace-1/upload-1/original.wav',
-        bytesUploaded: synthesis.audio.length,
-      })
-    );
-    expect(result).toEqual(
-      expect.objectContaining({
-        uploadId: 'upload-1',
-        audioSha256: synthesis.audioSha256,
-        durationSeconds: synthesis.durationSeconds,
-        voiceProfileId: synthesis.voiceProfileId,
-        modelRevision: synthesis.modelRevision,
-        runtimeRevision: synthesis.runtimeRevision,
-      })
-    );
+    expect(storage.upload).toHaveBeenCalledWith('uploads/workspace-1/upload-1/original.wav', synthesis.audio);
+    expect(uploadMutator.update).toHaveBeenCalledWith('upload-1', expect.objectContaining({
+      name: 'narration-task-tts-1.wav',
+      size: synthesis.audio.length,
+      status: UploadStatus.UPLOADED,
+      storageBackend: StorageBackendType.LOCAL,
+      externalPath: 'uploads/workspace-1/upload-1/original.wav',
+      bytesUploaded: synthesis.audio.length,
+    }));
+    expect(result).toEqual(expect.objectContaining({
+      uploadId: 'upload-1',
+      audioSha256: synthesis.audioSha256,
+      durationSeconds: synthesis.durationSeconds,
+      voiceProfileId: synthesis.voiceProfileId,
+      modelRevision: synthesis.modelRevision,
+      runtimeRevision: synthesis.runtimeRevision,
+    }));
+    expect(result).not.toHaveProperty('referenceSha256');
   });
 
-  it('reuses the existing Upload and the same AutoActor request ID after a worker retry', async () => {
+  it('reuses the existing Upload and stable Task ID after a worker retry', async () => {
     uploadMutator.getFirstByFilter.mockResolvedValue({
       id: 'upload-1',
       name: 'narration-task-tts-1.wav',
@@ -153,17 +129,10 @@ describe('AudioGenerationOrchestratorService', () => {
       WorkspaceRef: 'workspace-1',
       UserRef: 'user-1',
     });
-
     await service.generate('task-tts-1', 'workspace-1', 'user-1', payload);
-
     expect(uploadMutator.create).not.toHaveBeenCalled();
-    expect(autoActor.synthesize).toHaveBeenCalledWith(
-      expect.objectContaining({ requestId: 'task-tts-1' })
-    );
-    expect(storage.upload).toHaveBeenCalledWith(
-      'uploads/workspace-1/upload-1/original.wav',
-      synthesis.audio
-    );
+    expect(localEngine.synthesize).toHaveBeenCalledWith('task-tts-1', payload);
+    expect(storage.upload).toHaveBeenCalledWith('uploads/workspace-1/upload-1/original.wav', synthesis.audio);
   });
 
   it('refuses to write into an Upload path that does not match the deterministic key', async () => {
@@ -175,62 +144,28 @@ describe('AudioGenerationOrchestratorService', () => {
       externalPath: 'uploads/other-workspace/other-upload/original.wav',
       bytesUploaded: 0,
     });
-
-    await expect(
-      service.generate('task-tts-1', 'workspace-1', 'user-1', payload)
-    ).rejects.toThrow('Upload storage path does not match its deterministic task path');
-
-    expect(autoActor.synthesize).not.toHaveBeenCalled();
+    await expect(service.generate('task-tts-1', 'workspace-1', 'user-1', payload))
+      .rejects.toThrow('Upload storage path does not match its deterministic task path');
+    expect(localEngine.synthesize).not.toHaveBeenCalled();
     expect(storage.upload).not.toHaveBeenCalled();
   });
 
-  it('does not convert an AutoActor timeout into a new request ID', async () => {
-    autoActor.synthesize.mockRejectedValue(
-      new Error('AutoActor request timed out; retry with the same task ID')
-    );
-
-    await expect(
-      service.generate('task-tts-1', 'workspace-1', 'user-1', payload)
-    ).rejects.toThrow('retry with the same task ID');
-
+  it('does not upload when the synthesis outcome is unknown', async () => {
+    localEngine.synthesize.mockRejectedValue(new LocalTtsEngineError(
+      'The previous synthesis outcome is unknown. Automatic regeneration is blocked.'
+    ));
+    await expect(service.generate('task-tts-1', 'workspace-1', 'user-1', payload))
+      .rejects.toThrow('outcome is unknown');
     expect(storage.upload).not.toHaveBeenCalled();
-    expect(autoActor.synthesize.mock.calls[0][0].requestId).toBe('task-tts-1');
+    expect(uploadMutator.update).toHaveBeenCalledWith('upload-1', expect.objectContaining({
+      status: UploadStatus.FAILED,
+    }));
   });
 
-
-  it('marks a queued Upload FAILED when AutoActor rejects a permanent request', async () => {
-    autoActor.synthesize.mockRejectedValue(
-      new AutoActorTtsClientError('voice profile is not approved', 409)
-    );
-
-    await expect(
-      service.generate('task-tts-1', 'workspace-1', 'user-1', payload)
-    ).rejects.toThrow('voice profile is not approved');
-
-    expect(uploadMutator.update).toHaveBeenCalledWith(
-      'upload-1',
-      expect.objectContaining({
-        status: UploadStatus.FAILED,
-        errorMessage: 'voice profile is not approved',
-      })
-    );
-    expect(storage.upload).not.toHaveBeenCalled();
-  });
-
-  it('leaves a queued Upload retryable after a transport failure with unknown outcome', async () => {
-    autoActor.synthesize.mockRejectedValue(
-      new AutoActorTtsClientError(
-        'request outcome unknown',
-        undefined,
-        undefined,
-        true
-      )
-    );
-
-    await expect(
-      service.generate('task-tts-1', 'workspace-1', 'user-1', payload)
-    ).rejects.toThrow('request outcome unknown');
-
+  it('keeps the queued Upload when the runtime lock explicitly reports busy', async () => {
+    localEngine.synthesize.mockRejectedValue(new LocalTtsEngineError('runtime busy', 503, true));
+    await expect(service.generate('task-tts-1', 'workspace-1', 'user-1', payload))
+      .rejects.toMatchObject({ statusCode: 503, retryable: true });
     expect(uploadMutator.update).not.toHaveBeenCalled();
     expect(storage.upload).not.toHaveBeenCalled();
   });
@@ -246,23 +181,13 @@ describe('AudioGenerationOrchestratorService', () => {
       WorkspaceRef: 'workspace-1',
       UserRef: 'user-1',
     });
-
     await service.generate('task-tts-1', 'workspace-1', 'user-1', payload);
-
-    expect(autoActor.synthesize).toHaveBeenCalledWith(
-      expect.objectContaining({ requestId: 'task-tts-1' })
-    );
-    expect(storage.upload).toHaveBeenCalledWith(
-      'uploads/workspace-1/upload-1/original.wav',
-      synthesis.audio
-    );
-    expect(uploadMutator.update).toHaveBeenCalledWith(
-      'upload-1',
-      expect.objectContaining({ status: UploadStatus.READY })
-    );
+    expect(localEngine.synthesize).toHaveBeenCalledWith('task-tts-1', payload);
+    expect(storage.upload).toHaveBeenCalledWith('uploads/workspace-1/upload-1/original.wav', synthesis.audio);
+    expect(uploadMutator.update).toHaveBeenCalledWith('upload-1', expect.objectContaining({ status: UploadStatus.READY }));
   });
 
-  it('does not downgrade an already-uploaded record when the request journal later conflicts', async () => {
+  it('does not downgrade an already-uploaded record when the local journal conflicts', async () => {
     uploadMutator.getFirstByFilter.mockResolvedValue({
       id: 'upload-1',
       name: 'narration-task-tts-1.wav',
@@ -273,14 +198,9 @@ describe('AudioGenerationOrchestratorService', () => {
       WorkspaceRef: 'workspace-1',
       UserRef: 'user-1',
     });
-    autoActor.synthesize.mockRejectedValue(
-      new AutoActorTtsClientError('request journal conflict', 409)
-    );
-
-    await expect(
-      service.generate('task-tts-1', 'workspace-1', 'user-1', payload)
-    ).rejects.toThrow('request journal conflict');
-
+    localEngine.synthesize.mockRejectedValue(new LocalTtsEngineError('journal conflict'));
+    await expect(service.generate('task-tts-1', 'workspace-1', 'user-1', payload))
+      .rejects.toThrow('journal conflict');
     expect(uploadMutator.update).not.toHaveBeenCalled();
     expect(storage.upload).not.toHaveBeenCalled();
   });
