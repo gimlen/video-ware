@@ -178,7 +178,7 @@ describe('LocalTtsEngineService', () => {
     expect(request.body).toBeInstanceOf(FormData);
     const form = request.body as FormData;
     expect(form.get('input')).toBe(
-      '(A clear, steady, natural narrator with precise articulation and an even, measured pace. Calm delivery)A short local narration.'
+      '(Calm delivery)A short local narration.'
     );
     expect(form.get('seed')).toBe('42');
     const speakerFile = form.get('speaker_ref') as File;
