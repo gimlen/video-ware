@@ -156,6 +156,7 @@ try {
     }) -and $allPassed
 
     $webappTests = @(
+        'src/app/api-next/local-tts/references/route.test.ts',
         'src/components/media/generate-voiceover-dialog.test.tsx',
         'src/components/task/task-details-generated-audio.test.tsx',
         'src/components/task/task-format.spec.ts',
@@ -207,6 +208,8 @@ try {
         'worker/src/config/configuration.ts',
         'worker/src/config/validation.schema.ts',
         'webapp/src/app/api-next/local-tts/voices/route.ts',
+        'webapp/src/app/api-next/local-tts/references/route.ts',
+        'webapp/src/app/api-next/local-tts/references/route.test.ts',
         'webapp/src/components/media/generate-voiceover-dialog.test.tsx',
         'webapp/src/components/task/task-details.tsx',
         'webapp/src/components/task/task-details-generated-audio.test.tsx',
