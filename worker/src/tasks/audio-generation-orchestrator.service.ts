@@ -10,6 +10,7 @@ import {
 import { AutoActorTtsClient } from '../local-tts/autoactor-tts.client';
 import { PocketBaseService } from '../shared/services/pocketbase.service';
 import { StorageService } from '../shared/services/storage.service';
+import { generateStoragePath } from '@project/shared/storage';
 
 @Injectable()
 export class AudioGenerationOrchestratorService {
@@ -55,7 +56,7 @@ export class AudioGenerationOrchestratorService {
       });
     }
 
-    const storagePath = `uploads/${workspaceId}/${upload.id}/original.wav`;
+    const storagePath = generateStoragePath(workspaceId, upload.id, 'wav');
     if (upload.externalPath && upload.externalPath !== storagePath) {
       throw new Error(
         'Upload storage path does not match its deterministic task path'
