@@ -59,6 +59,50 @@ export class TaskMutator extends BaseMutator<Task, TaskInput> {
   }
 
   /**
+   * Ensure the existing Upload ingest pipeline has a full_ingest task.
+   * The PocketBase Upload hook normally creates this task when status
+   * transitions into uploaded. The worker calls this after finalizing a
+   * narration Upload as a fallback because PB hooks intentionally swallow
+   * task-create failures and do not retrigger for an already-uploaded record.
+   *
+   * Active or successfully completed full_ingest tasks are reused. Failed or
+   * canceled attempts can be replaced with a fresh task. This method does
+   * not create Media or child processing tasks; IngestOrchestratorService
+   * remains the single owner of that pipeline.
+   */
+  async ensureFullIngestTask(
+    workspaceId: string,
+    userId: string,
+    uploadId: string
+  ): Promise<{ task: Task; created: boolean }> {
+    const filter = this.pb.filter(
+      'sourceId = {:sourceId} && type = {:type}',
+      { sourceId: uploadId, type: TaskType.FULL_INGEST }
+    );
+    const existing = await this.getFullList(filter, '-created', undefined, 100);
+    const reusable = existing.find(
+      (task) =>
+        task.status === TaskStatus.QUEUED ||
+        task.status === TaskStatus.RUNNING ||
+        task.status === TaskStatus.SUCCESS
+    );
+    if (reusable) return { task: reusable, created: false };
+
+    const task = await this.create({
+      sourceType: 'upload',
+      sourceId: uploadId,
+      type: TaskType.FULL_INGEST,
+      status: TaskStatus.QUEUED,
+      progress: 1,
+      attempts: 1,
+      priority: 0,
+      payload: { uploadId },
+      WorkspaceRef: workspaceId,
+      UserRef: userId,
+    });
+    return { task, created: true };
+  }
+  /**
    * Create a process upload task
    * @param workspaceId The workspace ID
    * @param userId The user ID
